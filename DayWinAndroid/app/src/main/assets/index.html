@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+    <!-- App Identity -->
+    <title>DayWin — Win Every Day</title>
+    <meta name="description" content="Win every day — track goals, habits, money & more with Daywin" />
+    <meta name="author" content="Bharat" />
+
+    <!-- PWA Core -->
+    <link rel="manifest" href="./manifest.json" />
+    <meta name="theme-color" content="#1A73E8" />
+    <meta name="mobile-web-app-capable" content="yes" />
+
+    <!-- Apple / iOS PWA -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="DayWin" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+
+    <!-- Browser Tab Favicon -->
+    <link rel="icon" type="image/png" href="./icon-192.png?v=10" />
+    <link rel="icon" type="image/x-icon" href="./favicon.ico?v=9" />
+    <link rel="shortcut icon" href="./favicon.ico?v=9" />
+
+    <!-- OG Tags -->
+    <meta property="og:title" content="Daywin — Win Every Day" />
+    <meta property="og:description" content="Win every day — track goals, habits, money & more" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/icon-512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/icon-512.png" />
+
+    <!-- Base styles -->
+    <style>
+      html, body { margin: 0; padding: 0; background: #ffffff; }
+      #root { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+      * { -webkit-tap-highlight-color: transparent; }
+      body { overscroll-behavior-y: contain; }
+    </style>
+    <script type="module" crossorigin src="./assets/index-DWNCWcIS.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B4NbeYUe.css">
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // Skip service worker in Android WebView (file:// protocol)
+      if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js')
+            .then(reg => console.log('✅ SW registered:', reg.scope))
+            .catch(err => console.warn('SW failed:', err));
+        });
+      }
+      if (location.protocol !== 'file:') {
+        window.addEventListener('beforeinstallprompt', e => {
+          e.preventDefault();
+          window._pwaPrompt = e;
+          window.dispatchEvent(new CustomEvent('pwa-ready'));
+        });
+      }
+    </script>
+  </body>
+</html>

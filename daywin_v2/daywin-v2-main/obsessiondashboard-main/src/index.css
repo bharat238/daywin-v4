@@ -1,0 +1,194 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 220 9% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 9% 13%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 9% 13%;
+    --primary: 214 82% 51%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 40% 96%;
+    --secondary-foreground: 220 9% 13%;
+    --muted: 210 40% 96%;
+    --muted-foreground: 218 11% 65%;
+    --accent: 210 40% 96%;
+    --accent-foreground: 220 9% 13%;
+    --destructive: 4 72% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --ring: 214 82% 51%;
+    --radius: 0.75rem;
+
+    --sidebar-background: 40 20% 98%;
+    --sidebar-foreground: 220 9% 20%;
+    --sidebar-primary: 214 82% 51%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 210 40% 96%;
+    --sidebar-accent-foreground: 220 9% 20%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-ring: 214 82% 51%;
+
+    --notion-green: 145 63% 32%;
+    --notion-blue: 214 82% 51%;
+    --notion-purple: 262 67% 55%;
+    --notion-yellow: 43 96% 49%;
+    --notion-orange: 24 85% 47%;
+    --notion-cyan: 187 86% 33%;
+    --notion-red: 4 72% 56%;
+    --notion-gray: 213 5% 39%;
+
+    --app-bg: #ffffff;
+    --app-surface: #FAFAF9;
+    --app-card: #ffffff;
+    --app-card-border: #E8EAED;
+    --app-text: #202124;
+    --app-text-secondary: #5F6368;
+    --app-text-muted: #9AA0A6;
+    --app-border: #E8EAED;
+    --app-hover: #F1F3F4;
+    --app-nav-active-bg: #E8F0FE;
+    --app-nav-active-text: #1A73E8;
+    --app-input-bg: #ffffff;
+    --app-shadow: rgba(0,0,0,.04);
+
+    /* Accent tinted backgrounds */
+    --accent-blue-bg: #E8F0FE;
+    --accent-green-bg: #E8F5E9;
+    --accent-cyan-bg: #E0F7FA;
+    --accent-red-bg: #FFF0F0;
+    --accent-yellow-bg: #FEF7E0;
+    --accent-purple-bg: #F3E8FD;
+    --accent-orange-bg: #FFF3E0;
+    --accent-blue-border: #BFDBFE;
+    --accent-green-border: #A5D6A7;
+    --accent-cyan-border: #B2EBF2;
+    --water-title: #006064;
+    --water-subtitle: #00838F;
+    --water-glass-active: #B2EBF2;
+    --water-glass-inactive: #E0E0E0;
+    --water-icon-active: #006064;
+    --water-icon-inactive: #BDBDBD;
+  }
+
+  .dark {
+    --background: 222 14% 10%;
+    --foreground: 210 20% 90%;
+    --card: 222 14% 13%;
+    --card-foreground: 210 20% 90%;
+    --popover: 222 14% 13%;
+    --popover-foreground: 210 20% 90%;
+    --primary: 214 82% 55%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 222 14% 18%;
+    --secondary-foreground: 210 20% 90%;
+    --muted: 222 14% 18%;
+    --muted-foreground: 218 11% 55%;
+    --accent: 222 14% 18%;
+    --accent-foreground: 210 20% 90%;
+    --destructive: 4 72% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 222 14% 22%;
+    --input: 222 14% 22%;
+    --ring: 214 82% 55%;
+
+    --sidebar-background: 222 14% 11%;
+    --sidebar-foreground: 210 20% 85%;
+    --sidebar-primary: 214 82% 55%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 222 14% 18%;
+    --sidebar-accent-foreground: 210 20% 85%;
+    --sidebar-border: 222 14% 22%;
+    --sidebar-ring: 214 82% 55%;
+
+    --app-bg: #111318;
+    --app-surface: #181A20;
+    --app-card: #1E2028;
+    --app-card-border: #2A2D36;
+    --app-text: #E4E6EB;
+    --app-text-secondary: #B0B3B8;
+    --app-text-muted: #6B7280;
+    --app-border: #2A2D36;
+    --app-hover: #252830;
+    --app-nav-active-bg: rgba(26,115,232,0.15);
+    --app-nav-active-text: #6DB3F8;
+    --app-input-bg: #252830;
+    --app-shadow: rgba(0,0,0,.3);
+
+    --accent-blue-bg: rgba(26,115,232,0.12);
+    --accent-green-bg: rgba(15,157,88,0.12);
+    --accent-cyan-bg: rgba(0,150,170,0.12);
+    --accent-red-bg: rgba(234,67,53,0.12);
+    --accent-yellow-bg: rgba(249,171,0,0.12);
+    --accent-purple-bg: rgba(147,52,230,0.12);
+    --accent-orange-bg: rgba(232,113,10,0.12);
+    --accent-blue-border: rgba(26,115,232,0.25);
+    --accent-green-border: rgba(15,157,88,0.25);
+    --accent-cyan-border: rgba(0,150,170,0.25);
+    --water-title: #4DD0E1;
+    --water-subtitle: #4DB6AC;
+    --water-glass-active: #1A4A52;
+    --water-glass-inactive: #374151;
+    --water-icon-active: #4DD0E1;
+    --water-icon-inactive: #6B7280;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+    box-sizing: border-box;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
+  }
+}
+
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 3px; }
+
+input[type=range] {
+  -webkit-appearance: none;
+  height: 4px;
+  background: hsl(var(--border));
+  border-radius: 2px;
+  outline: none;
+  width: 100%;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: hsl(var(--primary));
+  cursor: pointer;
+}
+
+@keyframes slideIn {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes splashFill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes splashPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}

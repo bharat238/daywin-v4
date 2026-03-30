@@ -1,0 +1,10 @@
+[
+    {
+        "merged": "com.daywin.app-mergeDebugResources-31:/layout/daywin_widget.xml",
+        "source": "com.daywin.app-main-34:/layout/daywin_widget.xml"
+    },
+    {
+        "merged": "C:\\Users\\Admin\\.gradle\\daemon\\8.6\\com.daywin.app-mergeDebugResources-31:\\layout\\daywin_widget.xml",
+        "source": "C:\\Users\\Admin\\.gradle\\daemon\\8.6\\com.daywin.app-main-34:\\layout\\daywin_widget.xml"
+    }
+]
