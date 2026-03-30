@@ -4030,11 +4030,11 @@ function LandingPage({ onGetStarted, onLogin }: { onGetStarted: () => void; onLo
           <span style={{ fontSize: 17, fontWeight: 800, color: C.text }}>DayWin</span>
         </div>
         <div style={{ display: "flex", gap: 10 }}>
-          <button onClick={onLogin} style={{ padding: "8px 18px", borderRadius: 9, border: `1px solid ${C.border}`, background: "transparent", fontSize: 13, fontWeight: 600, color: C.text, cursor: "pointer" }}>
+          <button onClick={onLogin} style={{ padding: "6px 14px", borderRadius: 8, border: `1px solid ${C.border}`, background: "transparent", fontSize: 12, fontWeight: 700, color: C.text, cursor: "pointer" }}>
             Log In
           </button>
-          <button onClick={onGetStarted} style={{ padding: "8px 18px", borderRadius: 9, border: "none", background: "#1A73E8", fontSize: 13, fontWeight: 700, color: "#fff", cursor: "pointer", boxShadow: "0 4px 12px rgba(26,115,232,.3)" }}>
-            Get Started Free
+          <button onClick={onGetStarted} style={{ padding: "6px 14px", borderRadius: 8, border: "none", background: "#1A73E8", fontSize: 12, fontWeight: 700, color: "#fff", cursor: "pointer", boxShadow: "0 3px 8px rgba(26,115,232,.25)" }}>
+            Sign Up
           </button>
         </div>
       </div>
@@ -4534,12 +4534,16 @@ const Index = () => {
   const [events, setEvents] = useState<Record<string, CalEvent[]>>({});
 
   const [loading, setLoading] = useState(true);
+  const [isAuthChecked, setIsAuthChecked] = useState(false);
   const [selectedDate, setSelected] = useState(dateKey(today));
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(() => loadData("settings:darkMode", false));
   const [moneyEntries, setMoneyEntries] = useState<{ date: string; amount: number; note?: string }[]>(() => loadData("money:entries", []));
   const [customTasks, setCustomTasks] = useState<Task[]>(() => loadData<Task[]>("custom:tasks", []));
   const [onboardingData, setOnboardingData] = useState<OnboardingData | null>(() => loadData<OnboardingData | null>("onboarding:data", null));
+  
+  // Guard to prevent realtime updates from overwriting rapid local changes
+  const localSyncGuard = useRef<Record<string, number>>({});
 
   // Supabase auth listener — set up BEFORE getSession
   useEffect(() => {
@@ -4605,7 +4609,10 @@ const Index = () => {
 
     // Check existing session
     getSession().then((session) => {
-      if (!session) {
+      setIsAuthChecked(true);
+      if (session?.user) {
+        // User exists, but let the listener handle state
+      } else {
         // No session — load local data as fallback
         const data = loadAllDayData();
         setAllData(data);
@@ -4625,9 +4632,16 @@ const Index = () => {
         // Update React state based on the key
         if (key.startsWith("day:")) {
           const dateStr = key.replace("day:", "");
-          setAllData(prev => ({ ...prev, [dateStr]: value as Record<string, boolean> }));
+          // Only update if we haven't touched this date locally in the last 2.5 seconds
+          const lastLocal = localSyncGuard.current[key] || 0;
+          if (Date.now() - lastLocal > 2500) {
+            setAllData(prev => ({ ...prev, [dateStr]: value as Record<string, boolean> }));
+          }
         } else if (key === "events") {
-          setEvents(value as Record<string, CalEvent[]>);
+          const lastLocal = localSyncGuard.current[key] || 0;
+          if (Date.now() - lastLocal > 2500) {
+            setEvents(value as Record<string, CalEvent[]>);
+          }
         } else if (key === "settings:darkMode") {
           setDarkMode(value as boolean);
         } else if (key === "money:entries") {
@@ -4667,7 +4681,9 @@ const Index = () => {
     const updated = { ...prev, [id]: !prev[id] };
     if (!updated[id]) delete updated[id];
     setAllData(p => ({ ...p, [dateStr]: updated }));
-    saveData("day:" + dateStr, updated);
+    const dbKey = "day:" + dateStr;
+    localSyncGuard.current[dbKey] = Date.now();
+    saveData(dbKey, updated);
     // ── Update PWA icon rings ──
     const isSunday = isSun(new Date(dateStr + "T00:00:00"));
     const usingCustom = (onboardingData?.scheduleType === "custom") && customTasks.length > 0;
@@ -4697,12 +4713,21 @@ const Index = () => {
   };
 
   // Splash
-  if (appPhase === "splash") {
+  if (appPhase === "splash" || !isAuthChecked) {
     return (
       <DarkCtx.Provider value={darkMode}>
-        <SplashScreen onComplete={() => setAppPhase(currentUser ? "main" : "landing")} />
+        <SplashScreen onComplete={() => {
+          if (isAuthChecked) {
+            setAppPhase(currentUser ? "main" : "landing");
+          }
+        }} />
       </DarkCtx.Provider>
     );
+  }
+
+  // Reactive transition: if auth finishes while on splash or landing, move to main
+  if (appPhase === "landing" && currentUser) {
+    setAppPhase("main");
   }
 
   // Landing page
@@ -4718,7 +4743,7 @@ const Index = () => {
   }
 
   // Auth screen
-  if (appPhase === "auth" || !currentUser) {
+  if (appPhase === "auth" || (appPhase !== "splash" && !currentUser)) {
     return (
       <DarkCtx.Provider value={darkMode}>
         <AuthScreen onLogin={(user) => {
