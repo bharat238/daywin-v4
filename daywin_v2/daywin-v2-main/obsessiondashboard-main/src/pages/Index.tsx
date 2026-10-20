@@ -564,21 +564,36 @@ function AuthScreen({ onLogin }: { onLogin: (user: { name: string; email: string
       if (isSignup) {
         const { data, error: err } = await signUp(email.trim(), password, name.trim());
         if (err) { setError(err.message); setLoading(false); return; }
-        if (data.user) {
+        if (data.session && data.user) {
           onLogin({ name: name.trim(), email: data.user.email || email.trim() });
+        } else if (data.user) {
+          setError("Account created. Check your email for the confirmation link, then log in.");
+          setIsSignup(false);
+          setPassword("");
+          setLoading(false);
+          return;
+        } else {
+          setError("Account creation returned no user. Please try again.");
+          setLoading(false);
+          return;
         }
       } else {
         const { data, error: err } = await signIn(email.trim(), password);
         if (err) { setError(err.message); setLoading(false); return; }
-        if (data.user) {
+        if (data.user && data.session) {
           const displayName = data.user.user_metadata?.display_name || data.user.email?.split("@")[0] || "User";
           onLogin({ name: displayName, email: data.user.email || email.trim() });
+        } else {
+          setError("Login did not create a session. Please try again or reset your password.");
+          setLoading(false);
+          return;
         }
       }
-    } catch (err: any) {
-      setError(err.message || "Something went wrong");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (

@@ -48,36 +48,29 @@ dependencies {
     implementation("org.json:json:20231013")
 }
 
-// ═══════════════════════════════════════════════════════════════
-// AUTOMATIC REACT SYNC (Sync-on-Run)
-// This task automatically builds your React project and copies 
-// the latest files to the Android app every time you click "Run".
-// ═══════════════════════════════════════════════════════════════
+// Frontend path is rooted beside DayWinAndroid in the repository layout.
+// Use npm's platform-independent script so builds work on Windows, macOS,
+// and Linux. Always rebuild and replace the matching generated asset set.
+val reactAppDir = file("${project.rootDir.parentFile}/daywin_v2/daywin-v2-main/obsessiondashboard-main")
+val reactDistDir = file("${reactAppDir}/dist")
 
 tasks.register<Exec>("buildReactApp") {
     group = "daywin"
-    description = "Builds the React frontend"
-    workingDir = file("${project.rootDir.parentFile}/daywin_v2/daywin-v2-main/obsessiondashboard-main")
-    
-    // Windows-specific execution
-    commandLine("cmd", "/c", "npm run build")
-    
-    // Make sure we see output
-    standardOutput = System.out
+    description = "Builds the React frontend for the Android WebView"
+    workingDir = reactAppDir
+    commandLine("npm", "run", "build")
+    isIgnoreExitValue = false
 }
 
 tasks.register<Copy>("copyReactAssets") {
     group = "daywin"
-    description = "Copies React build to Android assets"
+    description = "Copies the latest Vite bundle into Android assets"
     dependsOn("buildReactApp")
-    
-    from("${project.rootDir.parentFile}/daywin_v2/daywin-v2-main/obsessiondashboard-main/dist")
-    into("src/main/assets")
+    from(reactDistDir)
+    into(layout.projectDirectory.dir("src/main/assets"))
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
 }
 
-// Attach these tasks to the standard Android build cycle
-afterEvaluate {
-    tasks.named("preBuild") {
-        dependsOn("copyReactAssets")
-    }
+tasks.named("preBuild") {
+    dependsOn("copyReactAssets")
 }
