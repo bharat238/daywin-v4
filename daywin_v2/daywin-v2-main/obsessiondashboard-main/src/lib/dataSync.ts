@@ -11,9 +11,13 @@ export function setCurrentUserId(id: string | null) {
   currentUserId = id;
 }
 
+export function isDemoUserId(id: string | null): boolean {
+  return !id || id.startsWith("demo");
+}
+
 // Save data to Supabase (upsert by user_id + data_key)
 export async function cloudSave(key: string, value: unknown): Promise<void> {
-  if (!currentUserId) return;
+  if (!currentUserId || isDemoUserId(currentUserId)) return;
   try {
     const { error } = await supabase
       .from("user_app_data")
@@ -29,7 +33,7 @@ export async function cloudSave(key: string, value: unknown): Promise<void> {
 
 // Load data from Supabase
 export async function cloudLoad<T>(key: string, fallback: T): Promise<T> {
-  if (!currentUserId) return fallback;
+  if (!currentUserId || isDemoUserId(currentUserId)) return fallback;
   try {
     const { data, error } = await supabase
       .from("user_app_data")
@@ -47,7 +51,7 @@ export async function cloudLoad<T>(key: string, fallback: T): Promise<T> {
 
 // Load ALL data for a user (bulk fetch)
 export async function cloudLoadAll(): Promise<Record<string, unknown>> {
-  if (!currentUserId) return {};
+  if (!currentUserId || isDemoUserId(currentUserId)) return {};
   try {
     const { data, error } = await supabase
       .from("user_app_data")
@@ -67,69 +71,102 @@ export async function cloudLoadAll(): Promise<Record<string, unknown>> {
 export function subscribeToChanges(
   onDataChange: (key: string, value: unknown) => void
 ): () => void {
-  if (!currentUserId) return () => {};
+  if (!currentUserId || isDemoUserId(currentUserId)) return () => {};
   
-  const channel = supabase
-    .channel("user_app_data_changes")
-    .on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "user_app_data",
-        filter: `user_id=eq.${currentUserId}`,
-      },
-      (payload) => {
-        const row = payload.new as any;
-        if (row && row.data_key && row.data_value !== undefined) {
-          onDataChange(row.data_key, row.data_value);
+  try {
+    const channel = supabase
+      .channel("user_app_data_changes")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "user_app_data",
+          filter: `user_id=eq.${currentUserId}`,
+        },
+        (payload) => {
+          const row = payload.new as any;
+          if (row && row.data_key && row.data_value !== undefined) {
+            onDataChange(row.data_key, row.data_value);
+          }
         }
-      }
-    )
-    .subscribe();
+      )
+      .subscribe();
 
-  return () => {
-    supabase.removeChannel(channel);
-  };
+    return () => {
+      try {
+        supabase.removeChannel(channel);
+      } catch {}
+    };
+  } catch (e) {
+    console.warn("subscribeToChanges exception:", e);
+    return () => {};
+  }
 }
 
 // Auth helpers
 export async function signUp(email: string, password: string, name: string) {
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: { data: { display_name: name } },
-  });
-  return { data, error };
+  try {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { display_name: name } },
+    });
+    return { data, error };
+  } catch (err: any) {
+    return { data: { user: null, session: null }, error: err };
+  }
 }
 
 export async function signIn(email: string, password: string) {
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  return { data, error };
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    return { data, error };
+  } catch (err: any) {
+    return { data: { user: null, session: null }, error: err };
+  }
 }
 
 export async function signOut() {
-  await supabase.auth.signOut();
+  try {
+    await supabase.auth.signOut();
+  } catch (e) {
+    console.warn("signOut exception:", e);
+  }
 }
 
 export async function getSession() {
-  const { data } = await supabase.auth.getSession();
-  return data.session;
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      console.warn("getSession error:", error.message);
+      return null;
+    }
+    return data?.session || null;
+  } catch (e) {
+    console.warn("getSession exception:", e);
+    return null;
+  }
 }
 
 export function onAuthStateChange(callback: (user: { id: string; email: string; name: string } | null) => void) {
-  const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-    if (session?.user) {
-      callback({
-        id: session.user.id,
-        email: session.user.email || "",
-        name: session.user.user_metadata?.display_name || session.user.email?.split("@")[0] || "User",
-      });
-    } else {
-      callback(null);
-    }
-  });
-  return subscription;
+  try {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session?.user) {
+        callback({
+          id: session.user.id,
+          email: session.user.email || "",
+          name: session.user.user_metadata?.display_name || session.user.email?.split("@")[0] || "User",
+        });
+      } else {
+        callback(null);
+      }
+    });
+    return subscription;
+  } catch (e) {
+    console.warn("onAuthStateChange exception:", e);
+    return { unsubscribe: () => {} };
+  }
 }
 
 // Debounced save to avoid hammering the database

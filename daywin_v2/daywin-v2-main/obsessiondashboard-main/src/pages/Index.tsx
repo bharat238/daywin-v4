@@ -128,35 +128,83 @@ function TaskIcon({ name, size = 16, color, className }: { name: string; size?: 
 }
 
 // ═══════════════════════════════════════════════════════════════
-// STORAGE HELPERS — Now backed by Supabase Cloud with localStorage cache
+// STORAGE HELPERS — Isolated storage namespaces for Demo vs. Cloud
 // ═══════════════════════════════════════════════════════════════
 const STORAGE_PREFIX = "notion2026:";
+const DEMO_STORAGE_PREFIX = "notion2026:demo:";
+const AUTH_MODE_KEY = "daywin:auth_mode";
+
+function getIsDemoActive(): boolean {
+  try {
+    return localStorage.getItem(AUTH_MODE_KEY) === "demo";
+  } catch {
+    return false;
+  }
+}
+
+let isDemoSession = getIsDemoActive();
+
+export function setDemoModeActive(active: boolean) {
+  isDemoSession = active;
+  try {
+    if (active) {
+      localStorage.setItem(AUTH_MODE_KEY, "demo");
+    } else {
+      localStorage.removeItem(AUTH_MODE_KEY);
+    }
+  } catch {}
+}
+
+export function isDemoModeActive(): boolean {
+  return isDemoSession;
+}
+
+function getStoragePrefix(): string {
+  return isDemoSession ? DEMO_STORAGE_PREFIX : STORAGE_PREFIX;
+}
+
 function saveData(key: string, val: unknown) {
-  try { localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(val)); } catch {}
-  // Also save to cloud (debounced)
-  debouncedCloudSave(key, val, 300);
+  const prefix = getStoragePrefix();
+  try { localStorage.setItem(prefix + key, JSON.stringify(val)); } catch {}
+  // Only save to cloud if NOT in demo mode
+  if (!isDemoSession) {
+    debouncedCloudSave(key, val, 300);
+  }
 }
+
 function loadData<T>(key: string, fallback: T): T {
-  try { const v = localStorage.getItem(STORAGE_PREFIX + key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+  const prefix = getStoragePrefix();
+  try {
+    const v = localStorage.getItem(prefix + key);
+    return v ? JSON.parse(v) : fallback;
+  } catch {
+    return fallback;
+  }
 }
+
 function loadAllDayData(): Record<string, Record<string, boolean>> {
+  const prefix = getStoragePrefix();
+  const dayPrefix = prefix + "day:";
   const data: Record<string, Record<string, boolean>> = {};
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(STORAGE_PREFIX + "day:")) {
-        const dateStr = k.replace(STORAGE_PREFIX + "day:", "");
+      if (k && k.startsWith(dayPrefix)) {
+        const dateStr = k.replace(dayPrefix, "");
         const val = localStorage.getItem(k);
         if (val) data[dateStr] = JSON.parse(val);
       }
     }
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith(STORAGE_PREFIX) && !k.includes(":day:") && !k.includes(":goals") && !k.includes(":events") && !k.includes(":timer") && !k.includes(":profile")) {
-        const dateStr = k.replace(STORAGE_PREFIX, "");
-        if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr) && !data[dateStr]) {
-          const val = localStorage.getItem(k);
-          if (val) { data[dateStr] = JSON.parse(val); saveData("day:" + dateStr, JSON.parse(val)); }
+    // Only in non-demo mode, check legacy un-prefixed keys for backward compatibility
+    if (!isDemoSession) {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(STORAGE_PREFIX) && !k.startsWith(DEMO_STORAGE_PREFIX) && !k.includes(":day:") && !k.includes(":goals") && !k.includes(":events") && !k.includes(":timer") && !k.includes(":profile")) {
+          const dateStr = k.replace(STORAGE_PREFIX, "");
+          if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr) && !data[dateStr]) {
+            const val = localStorage.getItem(k);
+            if (val) { data[dateStr] = JSON.parse(val); saveData("day:" + dateStr, JSON.parse(val)); }
+          }
         }
       }
     }
@@ -543,7 +591,13 @@ function SplashScreen({ onComplete }: { onComplete: () => void }) {
 // ═══════════════════════════════════════════════════════════════
 // AUTH SCREEN
 // ═══════════════════════════════════════════════════════════════
-function AuthScreen({ onLogin }: { onLogin: (user: { name: string; email: string }) => void }) {
+function AuthScreen({
+  onLogin,
+  onContinueDemo,
+}: {
+  onLogin: (user: { name: string; email: string }) => void;
+  onContinueDemo: () => void;
+}) {
   const [isSignup, setIsSignup] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -551,6 +605,14 @@ function AuthScreen({ onLogin }: { onLogin: (user: { name: string; email: string
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const formatAuthError = (errMessage: string) => {
+    const lower = errMessage.toLowerCase();
+    if (lower.includes("fetch") || lower.includes("network") || lower.includes("failed to fetch")) {
+      return "Could not connect to Supabase auth server (Fetch Failed). The project backend may be paused or offline. You can continue in Demo Mode below to use DayWin locally.";
+    }
+    return errMessage;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -563,20 +625,28 @@ function AuthScreen({ onLogin }: { onLogin: (user: { name: string; email: string
     try {
       if (isSignup) {
         const { data, error: err } = await signUp(email.trim(), password, name.trim());
-        if (err) { setError(err.message); setLoading(false); return; }
-        if (data.user) {
+        if (err) {
+          setError(formatAuthError(err.message || "Failed to create account"));
+          setLoading(false);
+          return;
+        }
+        if (data?.user) {
           onLogin({ name: name.trim(), email: data.user.email || email.trim() });
         }
       } else {
         const { data, error: err } = await signIn(email.trim(), password);
-        if (err) { setError(err.message); setLoading(false); return; }
-        if (data.user) {
+        if (err) {
+          setError(formatAuthError(err.message || "Failed to sign in"));
+          setLoading(false);
+          return;
+        }
+        if (data?.user) {
           const displayName = data.user.user_metadata?.display_name || data.user.email?.split("@")[0] || "User";
           onLogin({ name: displayName, email: data.user.email || email.trim() });
         }
       }
     } catch (err: any) {
-      setError(err.message || "Something went wrong");
+      setError(formatAuthError(err?.message || "Something went wrong"));
     }
     setLoading(false);
   };
@@ -635,7 +705,7 @@ function AuthScreen({ onLogin }: { onLogin: (user: { name: string; email: string
           </div>
 
           {error && (
-            <div style={{ background: C.redBg, border: `1px solid #EA433530`, borderRadius: 8, padding: "8px 12px", marginBottom: 14, fontSize: 12, color: "#EA4335", fontWeight: 600 }}>
+            <div style={{ background: C.redBg, border: `1px solid #EA433530`, borderRadius: 8, padding: "10px 12px", marginBottom: 14, fontSize: 12, color: "#EA4335", fontWeight: 600, lineHeight: 1.5 }}>
               {error}
             </div>
           )}
@@ -650,7 +720,37 @@ function AuthScreen({ onLogin }: { onLogin: (user: { name: string; email: string
           </button>
         </form>
 
-        <div style={{ textAlign: "center" }}>
+        {/* Continue in Demo Mode */}
+        <div style={{ margin: "16px 0 14px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+            <div style={{ flex: 1, height: 1, background: C.border }} />
+            <span style={{ fontSize: 10, color: C.muted, textTransform: "uppercase", letterSpacing: 1, fontWeight: 700 }}>OR</span>
+            <div style={{ flex: 1, height: 1, background: C.border }} />
+          </div>
+
+          <button
+            type="button"
+            onClick={onContinueDemo}
+            style={{
+              width: "100%", padding: "12px", borderRadius: 10,
+              border: `1.5px dashed #1A73E880`,
+              background: C.blueBg, color: "#1A73E8",
+              fontSize: 13, fontWeight: 700, cursor: "pointer",
+              display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+              transition: "all .15s ease",
+            }}
+            onMouseEnter={e => (e.currentTarget.style.borderColor = "#1A73E8")}
+            onMouseLeave={e => (e.currentTarget.style.borderColor = "#1A73E880")}
+          >
+            <Sparkles size={16} color="#1A73E8" />
+            <span>Continue in Demo Mode</span>
+          </button>
+          <div style={{ fontSize: 11, color: C.muted, textAlign: "center", marginTop: 6 }}>
+            No account required · Local offline data storage
+          </div>
+        </div>
+
+        <div style={{ textAlign: "center", marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.border}` }}>
           <span style={{ fontSize: 12, color: C.muted }}>
             {isSignup ? "Already have an account?" : "Don't have an account?"}
           </span>
@@ -667,7 +767,18 @@ function AuthScreen({ onLogin }: { onLogin: (user: { name: string; email: string
 // ═══════════════════════════════════════════════════════════════
 // SIDEBAR
 // ═══════════════════════════════════════════════════════════════
-function SidebarContent({ view, setView, allData, onClose, userName, selectedDate }: { view: string; setView: (v: string) => void; allData: Record<string, Record<string, boolean>>; onClose?: () => void; userName?: string; selectedDate: string }) {
+function SidebarContent({
+  view, setView, allData, onClose, userName, selectedDate, isDemo, onExitDemo
+}: {
+  view: string;
+  setView: (v: string) => void;
+  allData: Record<string, Record<string, boolean>>;
+  onClose?: () => void;
+  userName?: string;
+  selectedDate: string;
+  isDemo?: boolean;
+  onExitDemo?: () => void;
+}) {
   const dark = useDark();
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const elapsed = Math.max(0, Math.round((today.getTime() - START.getTime()) / 86400000) + 1);
@@ -707,12 +818,23 @@ function SidebarContent({ view, setView, allData, onClose, userName, selectedDat
       <div style={{ padding: "18px 18px 16px", borderBottom: `1px solid ${C.border}` }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }} onClick={() => handleNav("profile")}>
-            <div style={{ width: 36, height: 36, background: "#1A73E8", borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxShadow: "0 2px 8px rgba(26,115,232,0.3)", fontSize: 16, fontWeight: 800, color: "#fff" }}>
-              {(userName || "D")[0].toUpperCase()}
+            <div style={{
+              width: 36, height: 36,
+              background: isDemo ? "#F59E0B" : "#1A73E8",
+              borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center",
+              flexShrink: 0,
+              boxShadow: isDemo ? "0 2px 8px rgba(245,158,11,0.3)" : "0 2px 8px rgba(26,115,232,0.3)",
+              fontSize: 16, fontWeight: 800, color: "#fff"
+            }}>
+              {isDemo ? "D" : (userName || "D")[0].toUpperCase()}
             </div>
             <div>
-              <div style={{ fontSize: 14, fontWeight: 800, color: C.text, lineHeight: 1.1 }}>{userName || "You"}</div>
-              <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>DayWin · AAB</div>
+              <div style={{ fontSize: 14, fontWeight: 800, color: C.text, lineHeight: 1.1 }}>
+                {isDemo ? "Demo User" : (userName || "You")}
+              </div>
+              <div style={{ fontSize: 10, color: isDemo ? "#D97706" : C.muted, marginTop: 2, fontWeight: isDemo ? 700 : 400 }}>
+                {isDemo ? "Demo Mode (Local)" : "DayWin · AAB"}
+              </div>
             </div>
           </div>
           {onClose && (
@@ -823,7 +945,269 @@ function SidebarContent({ view, setView, allData, onClose, userName, selectedDat
           onMouseLeave={e => { if (view !== "settings") (e.currentTarget as HTMLElement).style.background = "transparent"; }}>
           <Settings size={16} strokeWidth={view === "settings" ? 2.2 : 1.8} /> Settings
         </div>
+        {isDemo && onExitDemo && (
+          <div onClick={onExitDemo}
+            style={{
+              display: "flex", alignItems: "center", gap: 10, padding: "10px 18px", cursor: "pointer",
+              borderTop: `1px solid ${C.border}`,
+              color: "#EA4335", fontWeight: 700, fontSize: 12, transition: "all .15s",
+            }}
+            onMouseEnter={e => (e.currentTarget.style.background = C.redBg)}
+            onMouseLeave={e => (e.currentTarget.style.background = "transparent")}>
+            <LogOut size={15} color="#EA4335" /> Exit Demo Mode
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MOBILE DRAWER MENU (Hamburger Menu for Remaining Pages)
+// ═══════════════════════════════════════════════════════════════
+function MobileDrawerMenu({
+  view,
+  setView,
+  onClose,
+  userName,
+  isDemo,
+  onLogout,
+}: {
+  view: string;
+  setView: (v: string) => void;
+  onClose: () => void;
+  userName?: string;
+  isDemo?: boolean;
+  onLogout: () => void;
+}) {
+  const handleSelect = (id: string) => {
+    setView(id);
+    onClose();
+  };
+
+  const sections: {
+    title: string;
+    items: { id: string; label: string; icon: LucideIcon }[];
+  }[] = [
+    {
+      title: "Workspace",
+      items: [
+        { id: "notes", label: "Notes", icon: NotebookPen },
+        { id: "calendar", label: "Calendar", icon: Calendar },
+        { id: "timer", label: "Timer / Focus Timer", icon: Timer },
+        { id: "joblinks", label: "Job Links", icon: Briefcase },
+        { id: "roadmap", label: "Roadmap", icon: Map },
+        { id: "my-schedule", label: "My Schedule", icon: ListChecks },
+        { id: "goals", label: "Goals & Dreams", icon: Rocket },
+      ],
+    },
+    {
+      title: "Account & Goals",
+      items: [
+        { id: "edit-profile", label: "Edit Profile", icon: User },
+        { id: "edit-goal", label: "Income Goal", icon: Target },
+        { id: "settings", label: "Settings", icon: Settings },
+      ],
+    },
+    {
+      title: "Support & Legal",
+      items: [
+        { id: "help-center", label: "Help Center", icon: HelpCircle },
+        { id: "privacy-policy", label: "Privacy Policy", icon: Shield },
+        { id: "feedback", label: "Feedback", icon: MessageSquare },
+        { id: "about-app", label: "About App", icon: Info },
+      ],
+    },
+  ];
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", background: C.surface }}>
+      {/* Header */}
+      <div style={{ padding: "16px 18px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{
+            width: 36, height: 36, background: isDemo ? "#F59E0B" : "#1A73E8",
+            borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center",
+            fontSize: 16, fontWeight: 800, color: "#fff",
+          }}>
+            {isDemo ? "D" : (userName || "D")[0].toUpperCase()}
+          </div>
+          <div>
+            <div style={{ fontSize: 14, fontWeight: 800, color: C.text, lineHeight: 1.1 }}>
+              {isDemo ? "Demo User" : (userName || "DayWin User")}
+            </div>
+            <div style={{ fontSize: 10, color: isDemo ? "#D97706" : C.muted, marginTop: 2, fontWeight: isDemo ? 700 : 500 }}>
+              {isDemo ? "Demo Mode (Local)" : "DayWin Member"}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          aria-label="Close menu"
+          onClick={onClose}
+          style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${C.border}`, background: C.card, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+        >
+          <X size={16} color={C.sec} />
+        </button>
+      </div>
+
+      {/* Scrollable destination items */}
+      <div style={{ flex: 1, overflowY: "auto", padding: "12px 10px" }}>
+        {sections.map((sec) => (
+          <div key={sec.title} style={{ marginBottom: 16 }}>
+            <div style={{ fontSize: 9, color: C.muted, fontWeight: 700, padding: "2px 10px 6px", letterSpacing: 1.2, textTransform: "uppercase" }}>
+              {sec.title}
+            </div>
+            {sec.items.map((item) => {
+              const ItemIcon = item.icon;
+              const isActive = view === item.id;
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => handleSelect(item.id)}
+                  style={{
+                    display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", borderRadius: 8,
+                    cursor: "pointer", marginBottom: 2,
+                    background: isActive ? C.blueBg : "transparent",
+                    color: isActive ? "#1A73E8" : C.sec,
+                    fontWeight: isActive ? 700 : 500, fontSize: 13,
+                    transition: "all .15s",
+                  }}
+                >
+                  <ItemIcon size={16} strokeWidth={isActive ? 2.2 : 1.8} />
+                  <span>{item.label}</span>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      {/* Footer / Account action */}
+      <div style={{ borderTop: `1px solid ${C.border}`, padding: "10px 14px" }}>
+        <div
+          onClick={() => { onLogout(); onClose(); }}
+          style={{
+            display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 8,
+            cursor: "pointer", color: "#EA4335", fontWeight: 700, fontSize: 12, transition: "background .15s",
+          }}
+        >
+          <LogOut size={16} color="#EA4335" />
+          <span>{isDemo ? "Exit Demo Mode" : "Log Out"}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// WEEKDAY PILL SELECTOR (7-Day Horizontal Pill Navigation)
+// ═══════════════════════════════════════════════════════════════
+function WeekdayPillSelector({
+  selectedDate,
+  setSelectedDate,
+}: {
+  selectedDate: string;
+  setSelectedDate: (s: string) => void;
+}) {
+  const darkMode = useDark();
+  const [y, m, dt] = selectedDate.split("-").map(Number);
+  const current = new Date(y, m - 1, dt);
+  const dayOfWeek = current.getDay(); // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
+
+  // Calculate Sunday of the currently displayed week
+  const weekStart = new Date(y, m - 1, dt - dayOfWeek);
+
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    return new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i);
+  });
+
+  const DAYS_ABBR = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+  return (
+    <div
+      role="group"
+      aria-label="Select day of week"
+      style={{
+        display: "flex",
+        gap: 6,
+        width: "100%",
+        alignItems: "center",
+        justifyContent: "space-between",
+        overflowX: "auto",
+        WebkitOverflowScrolling: "touch",
+        padding: "4px 0",
+        msOverflowStyle: "none",
+        scrollbarWidth: "none",
+      }}
+    >
+      {weekDays.map((dateObj, idx) => {
+        const k = dateKey(dateObj);
+        const isSelected = k === selectedDate;
+        const abbr = DAYS_ABBR[idx];
+        const dateNum = dateObj.getDate();
+
+        return (
+          <button
+            key={k}
+            type="button"
+            role="button"
+            aria-label={`${dateObj.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}${isSelected ? ", selected" : ""}`}
+            aria-pressed={isSelected}
+            onClick={() => setSelectedDate(k)}
+            style={{
+              flex: "1 1 0",
+              minWidth: 40,
+              maxWidth: 68,
+              height: 68,
+              borderRadius: 18,
+              border: isSelected
+                ? "1px solid #18181B"
+                : `1px solid ${darkMode ? "var(--app-border)" : "#E4E4E7"}`,
+              background: isSelected
+                ? "#18181B"
+                : (darkMode ? "var(--app-card)" : "#F4F4F5"),
+              color: isSelected ? "#FFFFFF" : (darkMode ? "var(--app-text)" : "#18181B"),
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 4,
+              cursor: "pointer",
+              padding: "8px 2px",
+              boxSizing: "border-box",
+              transition: "background 0.15s ease, border-color 0.15s ease",
+              outline: "none",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: isSelected
+                  ? "rgba(255, 255, 255, 0.72)"
+                  : (darkMode ? "var(--app-text-secondary)" : "#71717A"),
+                lineHeight: 1,
+                letterSpacing: "0.2px",
+              }}
+            >
+              {abbr}
+            </span>
+            <span
+              style={{
+                fontSize: 17,
+                fontWeight: 700,
+                color: isSelected
+                  ? "#FFFFFF"
+                  : (darkMode ? "var(--app-text)" : "#18181B"),
+                lineHeight: 1,
+              }}
+            >
+              {dateNum}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -857,79 +1241,87 @@ function TodayView({ allData, selectedDate, setSelectedDate, toggle, customTasks
     6: { type: "Saturday Hustle", icon: Star, schedule: "Weekend warrior mode" },
   };
   const dayInfo = dayNames[d.getDay()];
-  const DayIcon = dayInfo.icon;
-  const dayLabel = sunDay ? "Sunday = Bonus Build Day" : `${d.toLocaleDateString("en-US", { weekday: "long" })} = ${dayInfo.type}`;
-  const dayDesc = sunDay
-    ? "Extended deep work sessions. Wake at 6:30 AM. 5 coding sessions. Build your empire!"
-    : `${dayInfo.schedule}. Wake at 5:00 AM. Ship code. Stay obsessed.`;
 
   const GROUP_ICONS: Record<string, LucideIcon> = {
     sunrise: Sunrise, "graduation-cap": GraduationCap, hammer: Hammer, moon: Moon, code: Code,
   };
 
   return (
-    <div style={{ flex: 1, overflowY: "auto", padding: "20px 16px 55px", maxWidth: 740, margin: "0 auto", width: "100%" }}>
-      {/* ── Header ── */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 22, flexWrap: "wrap", gap: 10 }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <h1 style={{ fontSize: 28, fontWeight: 800, color: C.text, margin: 0, lineHeight: 1.1 }}>
-              {d.toLocaleDateString("en-US", { weekday: "long" })}
-            </h1>
-            <span style={{
-              fontSize: 12, fontWeight: 700, color: sunDay ? "#EA580C" : "#1A73E8",
-              display: "inline-flex", alignItems: "center", gap: 4,
-            }}>
-              <Rocket size={13} /> {dayInfo.type}
-            </span>
+    <div style={{ flex: 1, overflowY: "auto", padding: "20px 16px 85px", maxWidth: 740, margin: "0 auto", width: "100%" }}>
+      {/* ── Weekday Header & Navigation ── */}
+      <div style={{ marginBottom: 18 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <h1 style={{ fontSize: 26, fontWeight: 800, color: C.text, margin: 0, lineHeight: 1.1 }}>
+                {d.toLocaleDateString("en-US", { weekday: "long" })}
+              </h1>
+              <span style={{
+                fontSize: 12, fontWeight: 700, color: sunDay ? "#EA580C" : "#1A73E8",
+                display: "inline-flex", alignItems: "center", gap: 4,
+              }}>
+                <Rocket size={13} /> {dayInfo.type}
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: C.sec, marginTop: 4, fontWeight: 500 }}>
+              {d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
+              <span style={{ marginLeft: 8, color: sunDay ? "#EA580C" : "#0F9D58", fontWeight: 600 }}>
+                · {dayInfo.schedule}
+              </span>
+            </div>
           </div>
-          <div style={{ fontSize: 12, color: C.sec, marginTop: 4, fontWeight: 500 }}>
-            {d.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
-            <span style={{ marginLeft: 8, color: sunDay ? "#EA580C" : "#0F9D58", fontWeight: 600 }}>
-              · {dayInfo.schedule}
-            </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {selectedDate !== todayStr && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate(todayStr)}
+                style={{
+                  height: 32, padding: "0 12px", borderRadius: 10, fontSize: 12, fontWeight: 700,
+                  cursor: "pointer", border: `1px solid ${C.border}`, background: C.card, color: C.text,
+                }}
+              >
+                Today
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Previous week"
+              onClick={() => {
+                const [curY, curM, curD] = selectedDate.split("-").map(Number);
+                const p = new Date(curY, curM - 1, curD - 7);
+                setSelectedDate(dateKey(p));
+              }}
+              style={{
+                width: 32, height: 32, borderRadius: 10, border: `1px solid ${C.border}`,
+                background: C.card, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
+              }}
+            >
+              <ChevronLeft size={16} color={C.sec} />
+            </button>
+            <button
+              type="button"
+              aria-label="Next week"
+              onClick={() => {
+                const [curY, curM, curD] = selectedDate.split("-").map(Number);
+                const n = new Date(curY, curM - 1, curD + 7);
+                setSelectedDate(dateKey(n));
+              }}
+              style={{
+                width: 32, height: 32, borderRadius: 10, border: `1px solid ${C.border}`,
+                background: C.card, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
+              }}
+            >
+              <ChevronRight size={16} color={C.sec} />
+            </button>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <button onClick={() => { const p = new Date(d); p.setDate(p.getDate() - 1); setSelectedDate(dateKey(p)); }}
-            style={{ width: 36, height: 36, borderRadius: 10, border: `1px solid ${C.border}`, background: C.card, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-            <ChevronLeft size={16} color={C.sec} />
-          </button>
-          <button onClick={() => setSelectedDate(todayStr)}
-            style={{
-              padding: "0 16px", height: 36, borderRadius: 10, fontSize: 12, fontWeight: 700, cursor: "pointer",
-              border: selectedDate === todayStr ? `2px solid #1A73E8` : `1px solid ${C.border}`,
-              background: selectedDate === todayStr ? "#1A73E8" : C.card,
-              color: selectedDate === todayStr ? "#fff" : C.text,
-            }}>
-            Today
-          </button>
-          <button onClick={() => { const n = new Date(d); n.setDate(n.getDate() + 1); if (n <= today) setSelectedDate(dateKey(n)); }}
-            style={{ width: 36, height: 36, borderRadius: 10, border: `1px solid ${C.border}`, background: C.card, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-            <ChevronRight size={16} color={C.sec} />
-          </button>
-        </div>
+
+        {/* 7-day Weekday Pill Selector */}
+        <WeekdayPillSelector selectedDate={selectedDate} setSelectedDate={setSelectedDate} />
       </div>
 
       {/* ── Quote of the Day ── */}
       <QuoteCard dateStr={selectedDate} />
-
-      {/* ── Day Summary Card ── */}
-      <div style={{
-        background: `linear-gradient(135deg, ${C.orangeBg}, ${C.yellowBg})`,
-        borderRadius: 16, padding: "18px 22px", marginBottom: 20,
-        display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap",
-        border: `1px solid ${C.border}`, boxShadow: `0 2px 12px ${C.shadow}`,
-      }}>
-        <div style={{ width: 42, height: 42, borderRadius: 12, background: "rgba(234,88,12,0.12)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <Rocket size={22} color="#EA580C" />
-        </div>
-        <div style={{ flex: 1, minWidth: 140 }}>
-          <div style={{ fontSize: 14, fontWeight: 800, color: C.text, display: "flex", alignItems: "center", gap: 6 }}>{dayLabel} <DayIcon size={15} color={sunDay ? "#EA580C" : "#1A73E8"} /></div>
-          <div style={{ fontSize: 11, color: C.sec, marginTop: 3, lineHeight: 1.5 }}>{dayDesc}</div>
-        </div>
-        <Donut pct={pct} size={68} sw={7} />
-      </div>
 
       {/* ── Progress by Category ── */}
       <div style={{
@@ -2784,7 +3176,6 @@ function NotesView() {
         display: activeNoteId ? "none" : "flex", flexDirection: "column", overflowY: "hidden",
         width: "100%", flexShrink: 0,
         background: C.surface,
-        transition: "all .2s ease",
         transition: "width .2s ease",
       }}>
 
@@ -3850,7 +4241,7 @@ function AboutAppView({ setView }: { setView: (v: string) => void }) {
 // ═══════════════════════════════════════════════════════════════
 // SETTINGS VIEW — REDESIGNED
 // ═══════════════════════════════════════════════════════════════
-function SettingsView({ darkMode, setDarkMode, setView, onLogout }: { darkMode: boolean; setDarkMode: (v: boolean) => void; setView: (v: string) => void; onLogout: () => void }) {
+function SettingsView({ darkMode, setDarkMode, setView, onLogout, isDemo }: { darkMode: boolean; setDarkMode: (v: boolean) => void; setView: (v: string) => void; onLogout: () => void; isDemo?: boolean }) {
   const [notifications, setNotifications] = useState(() => loadData("settings:notifications", true));
   const toggleNotif = () => { const next = !notifications; setNotifications(next); saveData("settings:notifications", next); };
 
@@ -3970,8 +4361,14 @@ function SettingsView({ darkMode, setDarkMode, setView, onLogout }: { darkMode: 
         <MenuItem icon={Info} label="About App" sub="App info, version & features" color="#1A73E8" onClick={() => setView("about-app")} />
       </div>
 
-      {/* Logout */}
+      {/* Logout / Exit Demo */}
       <div style={{ background: C.card, borderRadius: 14, border: `1px solid ${C.border}`, overflow: "hidden", marginBottom: 20, boxShadow: `0 2px 8px ${C.shadow}` }}>
+        {isDemo && (
+          <div style={{ padding: "12px 16px", background: "#FEF3C725", borderBottom: `1px solid ${C.border}`, fontSize: 11, color: "#D97706", display: "flex", alignItems: "center", gap: 8 }}>
+            <Info size={14} color="#D97706" />
+            <span>You are using Local Demo Mode. Demo records are saved locally and not synced to cloud.</span>
+          </div>
+        )}
         <div onClick={onLogout} style={{
           display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", cursor: "pointer", transition: "background .15s",
         }}
@@ -3981,8 +4378,8 @@ function SettingsView({ darkMode, setDarkMode, setView, onLogout }: { darkMode: 
             <LogOut size={18} color="#EA4335" />
           </div>
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, color: "#EA4335" }}>Log Out</div>
-            <div style={{ fontSize: 11, color: C.muted }}>Sign out of your account</div>
+            <div style={{ fontSize: 14, fontWeight: 600, color: "#EA4335" }}>{isDemo ? "Exit Demo Mode" : "Log Out"}</div>
+            <div style={{ fontSize: 11, color: C.muted }}>{isDemo ? "Return to sign in screen · Local demo data is preserved" : "Sign out of your account"}</div>
           </div>
         </div>
       </div>
@@ -4009,7 +4406,7 @@ function SettingsView({ darkMode, setDarkMode, setView, onLogout }: { darkMode: 
 // ═══════════════════════════════════════════════════════════════
 // LANDING PAGE — Public page shown before login
 // ═══════════════════════════════════════════════════════════════
-function LandingPage({ onGetStarted, onLogin }: { onGetStarted: () => void; onLogin: () => void }) {
+function LandingPage({ onGetStarted, onLogin, onDemo }: { onGetStarted: () => void; onLogin: () => void; onDemo?: () => void }) {
   const dark = useDark();
   const features = [
     { icon: CheckSquare, color: "#1A73E8", title: "Daily Task Tracker", desc: "Build a powerful daily routine with your own custom schedule. Track every task, habit and water intake." },
@@ -4029,7 +4426,12 @@ function LandingPage({ onGetStarted, onLogin }: { onGetStarted: () => void; onLo
           <ColorIcon size={36} />
           <span style={{ fontSize: 17, fontWeight: 800, color: C.text }}>DayWin</span>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          {onDemo && (
+            <button onClick={onDemo} style={{ padding: "6px 12px", borderRadius: 8, border: `1.5px dashed #1A73E880`, background: C.blueBg, fontSize: 12, fontWeight: 700, color: "#1A73E8", cursor: "pointer" }}>
+              Demo Mode
+            </button>
+          )}
           <button onClick={onLogin} style={{ padding: "6px 14px", borderRadius: 8, border: `1px solid ${C.border}`, background: "transparent", fontSize: 12, fontWeight: 700, color: C.text, cursor: "pointer" }}>
             Log In
           </button>
@@ -4059,6 +4461,11 @@ function LandingPage({ onGetStarted, onLogin }: { onGetStarted: () => void; onLo
           <button onClick={onLogin} style={{ display: "flex", alignItems: "center", gap: 8, padding: "14px 28px", borderRadius: 12, border: `1.5px solid ${C.border}`, background: C.card, fontSize: 15, fontWeight: 600, color: C.text, cursor: "pointer" }}>
             I already have an account
           </button>
+          {onDemo && (
+            <button onClick={onDemo} style={{ display: "flex", alignItems: "center", gap: 6, padding: "14px 20px", borderRadius: 12, border: `1.5px dashed #1A73E8`, background: C.blueBg, fontSize: 14, fontWeight: 700, color: "#1A73E8", cursor: "pointer" }}>
+              <Sparkles size={15} color="#1A73E8" /> Try Demo Mode
+            </button>
+          )}
         </div>
         <p style={{ fontSize: 11, color: C.muted, marginTop: 16 }}>✓ Free to use &nbsp;&nbsp; ✓ Your data stays private &nbsp;&nbsp; ✓ Works on mobile + PC</p>
       </div>
@@ -4528,7 +4935,10 @@ const Index = () => {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const [appPhase, setAppPhase] = useState<"splash" | "landing" | "auth" | "onboarding" | "main">("splash");
   const [isNewSignup, setIsNewSignup] = useState(false);
-  const [currentUser, setCurrentUser] = useState<{ name: string; email: string } | null>(null);
+  const [isDemo, setIsDemo] = useState(() => isDemoModeActive());
+  const [currentUser, setCurrentUser] = useState<{ name: string; email: string } | null>(() => {
+    return isDemoModeActive() ? { name: "Demo User", email: "demo@daywin.local" } : null;
+  });
   const [view, setView] = useState("today");
   const [allData, setAllData] = useState<Record<string, Record<string, boolean>>>({});
   const [events, setEvents] = useState<Record<string, CalEvent[]>>({});
@@ -4537,6 +4947,8 @@ const Index = () => {
   const [isAuthChecked, setIsAuthChecked] = useState(false);
   const [selectedDate, setSelected] = useState(dateKey(today));
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(() => loadData("settings:darkMode", false));
   const [moneyEntries, setMoneyEntries] = useState<{ date: string; amount: number; note?: string }[]>(() => loadData("money:entries", []));
   const [customTasks, setCustomTasks] = useState<Task[]>(() => loadData<Task[]>("custom:tasks", []));
@@ -4545,10 +4957,51 @@ const Index = () => {
   // Guard to prevent realtime updates from overwriting rapid local changes
   const localSyncGuard = useRef<Record<string, number>>({});
 
+  const handleContinueDemo = useCallback(() => {
+    setDemoModeActive(true);
+    setIsDemo(true);
+    setCurrentUser({ name: "Demo User", email: "demo@daywin.local" });
+    const demoData = loadAllDayData();
+    setAllData(demoData);
+    setEvents(loadData<Record<string, CalEvent[]>>("events", {}));
+    setMoneyEntries(loadData<{ date: string; amount: number; note?: string }[]>("money:entries", []));
+    setCustomTasks(loadData<Task[]>("custom:tasks", []));
+    setOnboardingData(loadData<OnboardingData | null>("onboarding:data", null));
+    setIsAuthChecked(true);
+    setLoading(false);
+    setAppPhase("main");
+  }, []);
+
+  const handleExitDemo = useCallback(() => {
+    setDemoModeActive(false);
+    setIsDemo(false);
+    setCurrentUser(null);
+    const realData = loadAllDayData();
+    setAllData(realData);
+    setEvents(loadData<Record<string, CalEvent[]>>("events", {}));
+    setMoneyEntries(loadData<{ date: string; amount: number; note?: string }[]>("money:entries", []));
+    setCustomTasks(loadData<Task[]>("custom:tasks", []));
+    setOnboardingData(loadData<OnboardingData | null>("onboarding:data", null));
+    setAppPhase("auth");
+  }, []);
+
   // Supabase auth listener — set up BEFORE getSession
   useEffect(() => {
+    if (isDemoModeActive()) {
+      setCurrentUser({ name: "Demo User", email: "demo@daywin.local" });
+      const demoData = loadAllDayData();
+      setAllData(demoData);
+      const ev = loadData<Record<string, CalEvent[]>>("events", {});
+      setEvents(ev);
+      setIsAuthChecked(true);
+      setLoading(false);
+      return;
+    }
+
     const sub = onAuthStateChange((user) => {
       if (user) {
+        setDemoModeActive(false);
+        setIsDemo(false);
         setCurrentUserId(user.id);
         setCurrentUser({ name: user.name, email: user.email });
         // Load data from cloud
@@ -4587,7 +5040,6 @@ const Index = () => {
           
           if (cloudDarkMode !== null) setDarkMode(cloudDarkMode);
           if (cloudMoneyEntries) setMoneyEntries(cloudMoneyEntries);
-          if (cloudNotes) { /* notes are loaded directly by NotesView from localStorage, already cached above */ }
           
           // Upload any local-only data to cloud
           Object.entries(localData).forEach(([dateStr, val]) => {
@@ -4620,6 +5072,11 @@ const Index = () => {
         setEvents(ev);
         setLoading(false);
       }
+    }).catch(() => {
+      setIsAuthChecked(true);
+      const data = loadAllDayData();
+      setAllData(data);
+      setLoading(false);
     });
 
     // Subscribe to realtime changes for cross-device sync
@@ -4698,6 +5155,10 @@ const Index = () => {
   }, []);
 
   const handleLogout = async () => {
+    if (isDemo) {
+      handleExitDemo();
+      return;
+    }
     await signOut();
     setCurrentUser(null);
     setAppPhase("landing");
@@ -4737,6 +5198,7 @@ const Index = () => {
         <LandingPage
           onGetStarted={() => { setIsNewSignup(true); setAppPhase("auth"); }}
           onLogin={() => { setIsNewSignup(false); setAppPhase("auth"); }}
+          onDemo={handleContinueDemo}
         />
       </DarkCtx.Provider>
     );
@@ -4746,16 +5208,21 @@ const Index = () => {
   if (appPhase === "auth" || (appPhase !== "splash" && !currentUser)) {
     return (
       <DarkCtx.Provider value={darkMode}>
-        <AuthScreen onLogin={(user) => {
-          setCurrentUser(user);
-          // New signup → show onboarding only if not completed before
-          const alreadyOnboarded = loadData("onboarding:complete", false);
-          if (isNewSignup && !alreadyOnboarded) {
-            setAppPhase("onboarding");
-          } else {
-            setAppPhase("main");
-          }
-        }} />
+        <AuthScreen
+          onContinueDemo={handleContinueDemo}
+          onLogin={(user) => {
+            setDemoModeActive(false);
+            setIsDemo(false);
+            setCurrentUser(user);
+            // New signup → show onboarding only if not completed before
+            const alreadyOnboarded = loadData("onboarding:complete", false);
+            if (isNewSignup && !alreadyOnboarded) {
+              setAppPhase("onboarding");
+            } else {
+              setAppPhase("main");
+            }
+          }}
+        />
       </DarkCtx.Provider>
     );
   }
@@ -4799,46 +5266,156 @@ const Index = () => {
         {/* Desktop sidebar */}
         <div style={{ width: 240, background: C.surface, borderRight: `1px solid ${C.border}`, flexDirection: "column", flexShrink: 0, height: "100%" }}
           className="hidden md:!flex">
-          <SidebarContent view={view} setView={setView} allData={allData} userName={currentUser?.name} selectedDate={selectedDate} />
+          <SidebarContent
+            view={view}
+            setView={setView}
+            allData={allData}
+            userName={currentUser?.name}
+            selectedDate={selectedDate}
+            isDemo={isDemo}
+            onExitDemo={handleExitDemo}
+          />
         </div>
 
-        {/* Mobile sidebar overlay */}
+        {/* Mobile sidebar overlay (Hamburger Menu) */}
         {sidebarOpen && (
           <div style={{ position: "fixed", inset: 0, zIndex: 50 }}>
-            <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.4)", backdropFilter: "blur(2px)" }} onClick={() => setSidebarOpen(false)} />
+            <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.45)", backdropFilter: "blur(2px)" }} onClick={() => setSidebarOpen(false)} />
             <div style={{
-              position: "absolute", left: 0, top: 0, bottom: 0, width: 280, maxWidth: "85vw",
+              position: "absolute", left: 0, top: 0, bottom: 0, width: 285, maxWidth: "85vw",
               background: C.surface, boxShadow: "4px 0 20px rgba(0,0,0,.15)", zIndex: 51,
               animation: "slideIn .2s ease-out",
             }}>
-              <SidebarContent view={view} setView={(v) => { setView(v); setSidebarOpen(false); }} allData={allData} onClose={() => setSidebarOpen(false)} userName={currentUser?.name} selectedDate={selectedDate} />
+              <MobileDrawerMenu
+                view={view}
+                setView={(v) => { setView(v); setSidebarOpen(false); }}
+                onClose={() => setSidebarOpen(false)}
+                userName={currentUser?.name}
+                isDemo={isDemo}
+                onLogout={handleLogout}
+              />
             </div>
           </div>
         )}
 
-        <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
-          {/* Mobile header */}
+        {/* Notification Modal */}
+        {notificationsOpen && (
+          <div style={{ position: "fixed", inset: 0, zIndex: 60, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+            <div
+              style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", backdropFilter: "blur(2px)" }}
+              onClick={() => setNotificationsOpen(false)}
+            />
+            <div
+              style={{
+                position: "relative", zIndex: 61, width: "100%", maxWidth: 360,
+                background: C.card, borderRadius: 18, border: `1px solid ${C.border}`,
+                boxShadow: `0 12px 36px ${C.shadow}`, padding: 22,
+                animation: "fadeIn .15s ease-out",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ width: 32, height: 32, borderRadius: 8, background: C.blueBg, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Bell size={16} color="#1A73E8" />
+                  </div>
+                  <span style={{ fontSize: 16, fontWeight: 800, color: C.text }}>Notifications</span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close notifications"
+                  onClick={() => setNotificationsOpen(false)}
+                  style={{ width: 30, height: 30, borderRadius: 8, border: `1px solid ${C.border}`, background: C.surface, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}
+                >
+                  <X size={15} color={C.sec} />
+                </button>
+              </div>
+              <div style={{ textAlign: "center", padding: "18px 8px 12px" }}>
+                <div style={{ width: 50, height: 50, borderRadius: "50%", background: C.blueBg, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 12px" }}>
+                  <CheckCircle size={26} color="#1A73E8" />
+                </div>
+                <div style={{ fontSize: 14, fontWeight: 700, color: C.text, marginBottom: 4 }}>You&apos;re all caught up!</div>
+                <div style={{ fontSize: 12, color: C.sec, lineHeight: 1.5, marginBottom: 16 }}>
+                  No new notifications right now. Keep up the daily discipline and build momentum.
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setView("settings"); setNotificationsOpen(false); }}
+                  style={{
+                    padding: "8px 16px", borderRadius: 10, fontSize: 12, fontWeight: 600,
+                    background: C.surface, border: `1px solid ${C.border}`, color: C.text, cursor: "pointer",
+                  }}
+                >
+                  Notification Preferences
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column", position: "relative" }}>
+          {/* Mobile header: [App icon] [User name / Wednesday Power]                 [Today] [Bell] [Menu] */}
           <div className="flex md:!hidden" style={{
-            alignItems: "center", gap: 8,
-            padding: "12px 16px", borderBottom: `1px solid ${C.border}`,
+            alignItems: "center", justifyContent: "space-between", gap: 8,
+            padding: "10px 14px", borderBottom: `1px solid ${C.border}`,
             background: C.bg, position: "sticky", top: 0, zIndex: 40,
           }}>
-            <div onClick={() => setSidebarOpen(true)} style={{
-              width: 38, height: 38, borderRadius: 10, border: `1.5px solid ${C.border}`,
-              display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
-              background: C.card, flexShrink: 0, marginRight: 4
-            }}>
-              <Menu size={20} color={C.sec} strokeWidth={2.2} />
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {/* Left side: App icon + User Name + Subtitle (Wednesday Power) */}
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "1 1 auto" }}>
               <ColorIcon size={34} />
-              <span style={{ fontSize: 17, fontWeight: 800, color: C.text, letterSpacing: "-0.5px" }}>
-                {viewLabels[view] || "DayWin"}
+              <div style={{ display: "flex", flexDirection: "column", minWidth: 0, overflow: "hidden" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ fontSize: 13, fontWeight: 800, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {currentUser?.name || (isDemo ? "Demo User" : "DayWin User")}
+                  </span>
+                  {isDemo && (
+                    <span style={{
+                      fontSize: 9, fontWeight: 700, padding: "1px 5px", borderRadius: 6,
+                      background: "#FEF3C7", color: "#B45309", border: "1px solid #FCD34D", flexShrink: 0,
+                    }}>
+                      Demo
+                    </span>
+                  )}
+                </div>
+                <span style={{ fontSize: 11, fontWeight: 600, color: C.sec, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  Wednesday Power
+                </span>
+              </div>
+            </div>
+
+            {/* Right side in exact order: 1. Current Page Title, 2. Notification Bell, 3. Hamburger Menu */}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, marginLeft: "auto" }}>
+              <span style={{ fontSize: 14, fontWeight: 800, color: C.text, whiteSpace: "nowrap" }}>
+                {viewLabels[view] || "Today"}
               </span>
+              <button
+                type="button"
+                aria-label="Notifications"
+                onClick={() => setNotificationsOpen(true)}
+                style={{
+                  width: 36, height: 36, borderRadius: 10, border: `1.5px solid ${C.border}`,
+                  background: C.card, display: "flex", alignItems: "center", justifyContent: "center",
+                  cursor: "pointer", transition: "background .15s", outline: "none",
+                }}
+              >
+                <Bell size={18} color={C.sec} />
+              </button>
+              <button
+                type="button"
+                aria-label="Navigation menu"
+                onClick={() => setSidebarOpen(true)}
+                style={{
+                  width: 36, height: 36, borderRadius: 10, border: `1.5px solid ${C.border}`,
+                  background: C.card, display: "flex", alignItems: "center", justifyContent: "center",
+                  cursor: "pointer", transition: "background .15s", outline: "none",
+                }}
+              >
+                <Menu size={20} color={C.sec} strokeWidth={2.2} />
+              </button>
             </div>
           </div>
 
-          <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column", background: C.bg }}>
+          {/* Views container with bottom margin on mobile to respect bottom navigation */}
+          <div className="mb-[72px] md:mb-0" style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column", background: C.bg }}>
             {view === "today" && <TodayView allData={allData} selectedDate={selectedDate} setSelectedDate={setSelected} toggle={toggle} customTasks={usingCustom ? customTasks : undefined} />}
             {view === "dashboard" && <DashboardView allData={allData} selectedDate={selectedDate} />}
             {view === "money" && <MoneyView entries={moneyEntries} setEntries={handleSetMoneyEntries} goalAmount={onboardingData?.goalAmount} goalDate={onboardingData?.goalDate} />}
@@ -4849,7 +5426,7 @@ const Index = () => {
             {view === "joblinks" && <JobLinksView />}
             {view === "roadmap" && <RoadmapView />}
             {view === "profile" && <ProfileView allData={allData} />}
-            {view === "settings" && <SettingsView darkMode={darkMode} setDarkMode={setDarkMode} setView={setView} onLogout={handleLogout} />}
+            {view === "settings" && <SettingsView darkMode={darkMode} setDarkMode={setDarkMode} setView={setView} onLogout={handleLogout} isDemo={isDemo} />}
             {view === "my-schedule" && <MyScheduleView onSave={(tasks) => { setCustomTasks(tasks); saveData("custom:tasks", tasks); }} />}
             {view === "edit-profile" && <EditProfileView setView={setView} />}
             {view === "edit-goal" && <EditGoalView setView={setView} onGoalUpdate={() => setOnboardingData(loadData<OnboardingData | null>("onboarding:data", null))} />}
@@ -4857,6 +5434,163 @@ const Index = () => {
             {view === "privacy-policy" && <PrivacyPolicyView setView={setView} />}
             {view === "feedback" && <FeedbackView setView={setView} />}
             {view === "about-app" && <AboutAppView setView={setView} />}
+          </div>
+
+          {/* Mobile Bottom Navigation & Circular Plus Button */}
+          <div
+            className="flex md:!hidden"
+            style={{
+              position: "fixed",
+              bottom: 0,
+              left: 0,
+              right: 0,
+              zIndex: 40,
+              padding: "8px 12px calc(8px + env(safe-area-inset-bottom, 0px))",
+              pointerEvents: "none",
+              alignItems: "center",
+            }}
+          >
+            {/* Bottom Nav Container */}
+            <div
+              role="navigation"
+              aria-label="Mobile navigation"
+              style={{
+                flex: 1,
+                height: 58,
+                background: C.card,
+                borderRadius: 24,
+                border: `1px solid ${C.border}`,
+                boxShadow: `0 4px 18px ${C.shadow}`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-around",
+                padding: "0 4px",
+                pointerEvents: "auto",
+              }}
+            >
+              {[
+                { id: "today", label: "Today", icon: ClipboardList },
+                { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+                { id: "money", label: "Money", icon: Wallet },
+                { id: "profile", label: "Profile", icon: User },
+              ].map((item) => {
+                const isActive = view === item.id;
+                const NavIcon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-label={item.label}
+                    onClick={() => setView(item.id)}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 3,
+                      background: isActive ? C.blueBg : "transparent",
+                      border: "none",
+                      borderRadius: 16,
+                      padding: "6px 12px",
+                      cursor: "pointer",
+                      color: isActive ? "#1A73E8" : C.sec,
+                      transition: "all .15s ease",
+                      outline: "none",
+                      minWidth: 54,
+                    }}
+                  >
+                    <NavIcon size={19} strokeWidth={isActive ? 2.4 : 1.8} />
+                    <span style={{ fontSize: 10, fontWeight: isActive ? 700 : 500, lineHeight: 1 }}>
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Circular Plus Button & Menu */}
+            <div style={{ position: "relative", marginLeft: 10, flexShrink: 0, pointerEvents: "auto" }}>
+              {plusMenuOpen && (
+                <>
+                  <div
+                    style={{ position: "fixed", inset: 0, zIndex: 45 }}
+                    onClick={() => setPlusMenuOpen(false)}
+                  />
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: 66,
+                      right: 0,
+                      width: 175,
+                      background: C.card,
+                      borderRadius: 16,
+                      border: `1px solid ${C.border}`,
+                      boxShadow: `0 10px 30px ${C.shadow}`,
+                      padding: 6,
+                      zIndex: 46,
+                      animation: "fadeIn .15s ease-out",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => { setView("my-schedule"); setPlusMenuOpen(false); }}
+                      style={{
+                        width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px",
+                        borderRadius: 10, cursor: "pointer", border: "none",
+                        color: view === "my-schedule" ? "#1A73E8" : C.text,
+                        fontWeight: 600, fontSize: 13,
+                        background: view === "my-schedule" ? C.blueBg : "transparent",
+                        textAlign: "left",
+                      }}
+                    >
+                      <ListChecks size={16} color={view === "my-schedule" ? "#1A73E8" : C.sec} />
+                      <span>My Schedule</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setView("goals"); setPlusMenuOpen(false); }}
+                      style={{
+                        width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px",
+                        borderRadius: 10, cursor: "pointer", border: "none",
+                        color: view === "goals" ? "#1A73E8" : C.text,
+                        fontWeight: 600, fontSize: 13,
+                        background: view === "goals" ? C.blueBg : "transparent",
+                        textAlign: "left",
+                      }}
+                    >
+                      <Rocket size={16} color={view === "goals" ? "#1A73E8" : C.sec} />
+                      <span>Goals &amp; Dreams</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              <button
+                type="button"
+                aria-label="Add or manage"
+                onClick={() => setPlusMenuOpen(!plusMenuOpen)}
+                style={{
+                  width: 52,
+                  height: 52,
+                  borderRadius: "50%",
+                  background: "#1A73E8",
+                  border: "none",
+                  color: "#FFFFFF",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                  boxShadow: "0 4px 14px rgba(26, 115, 232, 0.4)",
+                  transition: "transform .15s ease",
+                  transform: plusMenuOpen ? "rotate(45deg)" : "none",
+                  outline: "none",
+                }}
+              >
+                <Plus size={24} strokeWidth={2.4} color="#FFFFFF" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
