@@ -14,10 +14,10 @@ import os
 import sys
 
 # Ring diameter fractions for each icon type
-FRACTION_ANY = 0.70           # icon-192/512 (purpose any): ring diameter 70%
-FRACTION_MASKABLE = 0.60     # maskable icons: ring diameter 60%
-FRACTION_APPLE = 0.68        # apple-touch-icon: ring diameter 68%
-FRACTION_FAVICON = 0.94      # favicon: ring diameter 94%
+FRACTION_ANY = 1.00           # icon-192/512 (purpose any): use full icon
+FRACTION_MASKABLE = 0.75     # maskable icons: 75% to fit in safe zone
+FRACTION_APPLE = 0.95        # apple-touch-icon: 95% (near full)
+FRACTION_FAVICON = 1.00      # favicon: use full icon
 BORDER_RADIUS_ANY = 0.22     # Rounded tile radius for "any" icons
 
 def load_master(path):
