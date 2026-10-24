@@ -77,6 +77,13 @@ def create_rounded_tile(master, size, ring_fraction):
     
     return img
 
+def create_any_icon(master, size):
+    """
+    Create icon for "any" purpose - use the master directly without white background.
+    """
+    # Simply resize the master to the target size
+    return resize_with_supersample(master, size)
+
 def create_maskable_icon(master, size, ring_fraction):
     """
     Create a full-bleed white square with no rounded corners.
@@ -176,9 +183,9 @@ def main():
     
     # Generate icons
     outputs = [
-        # Rounded-square tiles for "any" purpose
-        (create_rounded_tile(master, 192, FRACTION_ANY), os.path.join(icons_dir, 'icon-192.png')),
-        (create_rounded_tile(master, 512, FRACTION_ANY), os.path.join(icons_dir, 'icon-512.png')),
+        # Direct icons for "any" purpose (no white background)
+        (create_any_icon(master, 192), os.path.join(icons_dir, 'icon-192.png')),
+        (create_any_icon(master, 512), os.path.join(icons_dir, 'icon-512.png')),
         
         # Full-bleed maskable icons
         (create_maskable_icon(master, 192, FRACTION_MASKABLE), os.path.join(icons_dir, 'icon-maskable-192.png')),
