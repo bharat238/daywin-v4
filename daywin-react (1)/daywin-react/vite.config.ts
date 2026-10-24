@@ -20,25 +20,25 @@ export default defineConfig({
         theme_color: '#F5F5F7',
         icons: [
           {
-            src: 'icons/icon-192.png',
+            src: 'icons/icon-192.png?v=3',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any'
           },
           {
-            src: 'icons/icon-512.png',
+            src: 'icons/icon-512.png?v=3',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any'
           },
           {
-            src: 'icons/icon-192.png',
+            src: 'icons/icon-maskable-192.png?v=3',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'maskable'
           },
           {
-            src: 'icons/icon-512.png',
+            src: 'icons/icon-maskable-512.png?v=3',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable'
