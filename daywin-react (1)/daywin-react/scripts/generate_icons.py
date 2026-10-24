@@ -79,10 +79,19 @@ def create_rounded_tile(master, size, ring_fraction):
 
 def create_any_icon(master, size):
     """
-    Create icon for "any" purpose - use the master directly without white background.
+    Create icon for "any" purpose - use the master with slight padding.
+    Scale to 85% of size to prevent touching launcher edges.
     """
-    # Simply resize the master to the target size
-    return resize_with_supersample(master, size)
+    # Scale to 85% to add padding around the icon
+    art_size = int(size * 0.85)
+    art_resized = resize_with_supersample(master, art_size)
+    
+    # Create transparent canvas and center the icon
+    img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    offset = (size - art_size) // 2
+    img.paste(art_resized, (offset, offset))
+    
+    return img
 
 def create_maskable_icon(master, size, ring_fraction):
     """
