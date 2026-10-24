@@ -40,8 +40,8 @@ h1,h2,h3,p{margin:0}
 
 /* header */
 .top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
-.app-icon-header{width:48px;height:48px;flex:none}
-.app-icon-img{width:100%;height:100%;border-radius:24%;object-fit:contain;display:block;image-rendering:high-quality;-webkit-image-rendering:high-quality}
+.app-icon-header{width:56px;height:56px;flex:none}
+.app-icon-img{width:100%;height:100%;border-radius:50%;object-fit:contain;display:block;image-rendering:high-quality;-webkit-image-rendering:high-quality}
 .avatar{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font:800 22px var(--display);color:#14141F;background:linear-gradient(140deg,var(--sun),var(--orange) 60%,var(--pink));flex:none}
 .hello{flex:1;text-align:center;min-width:0}
 .hello b{display:block;font:700 17px var(--display)}
