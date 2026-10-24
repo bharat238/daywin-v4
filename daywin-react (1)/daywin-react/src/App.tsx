@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
+import { Analytics } from '@vercel/analytics/react';
 import { S, ui, remind, applyTheme, pad } from './lib/core';
 import { subscribe, getVersion } from './lib/store';
 import { toastState } from './lib/toast';
@@ -137,6 +138,7 @@ export default function App() {
       <Layer />
       <InstallPrompt />
       <div id="toast" className="toast" role="status" hidden={!toastState.visible}>{toastState.msg}</div>
+      <Analytics />
     </div>
   );
 }
