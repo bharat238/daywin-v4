@@ -83,7 +83,7 @@ export function Logo({ size }: { size: number }) {
       width={size}
       height={size}
       alt="DayWin"
-      style={{ borderRadius: '50%', display: 'block' }}
+      style={{ borderRadius: `${Math.round(size * 0.24)}px`, display: 'block' }}
     />
   );
 }

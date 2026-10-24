@@ -55,7 +55,7 @@ export default function Today() {
     <>
       <div className="top">
         <div className="app-icon-header" aria-hidden="true">
-          <img src="./icons/icon-192.png" alt="DayWin" width={56} height={56} className="app-icon-img" draggable={false} />
+          <img src="./icons/icon-192.png" alt="DayWin" width={96} height={96} className="app-icon-img" draggable={false} />
         </div>
         <div className="hello"><b>{TD.g}, {name}</b><span>{lead} {d.getDate()} {MON[d.getMonth()]}</span></div>
         <button className="round" onClick={() => A.search()} aria-label="Search"><Ic n="search" s={22} /></button>
