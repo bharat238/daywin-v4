@@ -54,24 +54,39 @@ dependencies {
 // the latest files to the Android app every time you click "Run".
 // ═══════════════════════════════════════════════════════════════
 
+val reactDir = file("${project.rootDir.parentFile}/daywin_v2/daywin-v2-main/obsessiondashboard-main")
+
+tasks.register<Exec>("installReactDeps") {
+    group = "daywin"
+    description = "Installs React frontend dependencies via npm ci"
+    workingDir = reactDir
+
+    // npm ci installs exactly from package-lock.json — reproducible on every machine
+    commandLine("cmd", "/c", "npm ci")
+
+    standardOutput = System.out
+    errorOutput = System.err
+}
+
 tasks.register<Exec>("buildReactApp") {
     group = "daywin"
     description = "Builds the React frontend"
-    workingDir = file("${project.rootDir.parentFile}/daywin_v2/daywin-v2-main/obsessiondashboard-main")
-    
+    dependsOn("installReactDeps")
+    workingDir = reactDir
+
     // Windows-specific execution
     commandLine("cmd", "/c", "npm run build")
-    
-    // Make sure we see output
+
     standardOutput = System.out
+    errorOutput = System.err
 }
 
 tasks.register<Copy>("copyReactAssets") {
     group = "daywin"
     description = "Copies React build to Android assets"
     dependsOn("buildReactApp")
-    
-    from("${project.rootDir.parentFile}/daywin_v2/daywin-v2-main/obsessiondashboard-main/dist")
+
+    from("${reactDir}/dist")
     into("src/main/assets")
 }
 
