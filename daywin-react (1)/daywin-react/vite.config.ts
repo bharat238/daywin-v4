@@ -8,7 +8,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: null, // We register explicitly via virtual:pwa-register in src/pwa.ts
+      includeAssets: ['favicon.ico', 'robots.txt'],
       manifest: {
+        id: '/',
         name: 'DayWin',
         short_name: 'DayWin',
         description: 'Plan your day, build better habits, track progress, and focus on what matters with DayWin.',
@@ -32,13 +34,13 @@ export default defineConfig({
             purpose: 'any'
           },
           {
-            src: 'icons/icon-192.png',
+            src: 'icons/icon-maskable-192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'maskable'
           },
           {
-            src: 'icons/icon-512.png',
+            src: 'icons/icon-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable'
