@@ -1,129 +1,110 @@
-import base64
+#!/usr/bin/env python3
+"""
+Generate all DayWin icons from ONE master PNG (scripts/icon_master.png).
+LOCAL-ONLY TOOL: run it locally and commit the PNGs. Vercel does not run it.
+
+  pip install pillow
+  python3 scripts/generate_icons.py
+
+The master has its own transparent margin, so it is first TRIMMED to the ring's
+bounding box. Every fraction below is then the REAL ring diameter divided by the
+icon canvas, which is exactly what scripts/validate_pwa.mjs measures.
+"""
 import os
-import shutil
+import sys
 from PIL import Image, ImageDraw
 
-def generate():
-    src_path = r'c:\Users\Admin\Downloads\daywin-v4\DayWinAndroid\app\src\main\assets\daywin-icon-color.png'
-    if not os.path.exists(src_path):
-        raise FileNotFoundError(f"Source icon not found at {src_path}")
-    
-    src = Image.open(src_path).convert('RGBA')
-    print(f"Loaded source image: {src.size}, {src.mode}")
+# ---- tune ONLY here (real ring diameter / canvas) -------------------------
+RING_MASKABLE = 0.58   # Android home screen. Full-bleed white, inside the 80% safe circle
+RING_ANY = 0.66        # purpose "any" + in-app logo, on a rounded white tile
+RING_APPLE = 0.66      # iOS home screen, opaque
+RING_FAVICON = 0.94    # browser tab, transparent
+TILE_RADIUS = 0.22     # rounded tile radius for "any"
+ICON_VERSION = "v3"    # bump on EVERY art change so no cache can keep old files
+# ---------------------------------------------------------------------------
 
-    # Center is at (220.5, 206.5)
-    # Crop a clean square of 410x410 centered at (220.5, 206.5)
-    left = int(220.5 - 205)  # 15
-    top = int(206.5 - 205)   # 1
-    right = int(220.5 + 205) # 425
-    bottom = int(206.5 + 205) # 411
-    
-    cropped = src.crop((left, top, right, bottom))
-    # Supersample to 1024x1024 for pristine downscaling
-    master = cropped.resize((1024, 1024), Image.Resampling.LANCZOS)
-    
-    # 1. Standard icon with curvy border radius (24% corner radius) on transparent canvas
-    def make_curvy_icon(size):
-        W = 1024
-        pad = int(W * 0.02) # subtle 2% padding
-        card_size = W - 2 * pad
-        radius = int(card_size * 0.24)
-        
-        mask = Image.new('L', (W, W), 0)
-        draw = ImageDraw.Draw(mask)
-        draw.rounded_rectangle([pad, pad, pad + card_size, pad + card_size], radius=radius, fill=255)
-        
-        # Scale master to fit inside card
-        card_img = master.resize((card_size, card_size), Image.Resampling.LANCZOS)
-        
-        im = Image.new('RGBA', (W, W), (0, 0, 0, 0))
-        im.paste(card_img, (pad, pad), mask.crop((pad, pad, pad + card_size, pad + card_size)))
-        
-        # Subtle soft border
-        border_mask = Image.new('L', (W, W), 0)
-        bd = ImageDraw.Draw(border_mask)
-        bd.rounded_rectangle([pad, pad, pad + card_size, pad + card_size], radius=radius, outline=255, width=4)
-        im_draw = ImageDraw.Draw(im)
-        im_draw.rounded_rectangle([pad, pad, pad + card_size, pad + card_size], radius=radius, outline=(230, 227, 220, 180), width=3)
-        
-        return im.resize((size, size), Image.Resampling.LANCZOS)
+WHITE = (255, 255, 255)
 
-    # 2. Maskable icon: Full opaque background (#FFFFFF) with curvy card inside 80% safe zone
-    def make_maskable_icon(size):
-        W = 1024
-        # Safe zone is 80% circle (diameter 0.8 * 1024 = 819 px)
-        card_size = int(W * 0.78) # 798 px
-        pad = (W - card_size) // 2
-        radius = int(card_size * 0.24)
-        
-        mask = Image.new('L', (card_size, card_size), 0)
-        draw = ImageDraw.Draw(mask)
-        draw.rounded_rectangle([0, 0, card_size, card_size], radius=radius, fill=255)
-        
-        card_img = master.resize((card_size, card_size), Image.Resampling.LANCZOS)
-        
-        # Opaque white background
-        im = Image.new('RGBA', (W, W), (255, 255, 255, 255))
-        im.paste(card_img, (pad, pad), mask)
-        
-        # Subtle border for squircle card inside
-        im_draw = ImageDraw.Draw(im)
-        im_draw.rounded_rectangle([pad, pad, pad + card_size, pad + card_size], radius=radius, outline=(230, 227, 220, 220), width=3)
-        
-        return im.resize((size, size), Image.Resampling.LANCZOS)
 
-    # 3. Apple Touch Icon: 180x180, solid white background with squircle
-    def make_apple_touch_icon(size=180):
-        W = 1024
-        card_size = int(W * 0.92)
-        pad = (W - card_size) // 2
-        radius = int(card_size * 0.24)
-        
-        mask = Image.new('L', (card_size, card_size), 0)
-        draw = ImageDraw.Draw(mask)
-        draw.rounded_rectangle([0, 0, card_size, card_size], radius=radius, fill=255)
-        
-        card_img = master.resize((card_size, card_size), Image.Resampling.LANCZOS)
-        im = Image.new('RGB', (W, W), (255, 255, 255))
-        im.paste(card_img.convert('RGB'), (pad, pad), mask)
-        
-        return im.resize((size, size), Image.Resampling.LANCZOS)
+def load_trimmed(path):
+    """Crop master to the RING bounding box and clip to a disc.
 
-    public_dir = os.path.abspath('public')
-    icons_dir = os.path.join(public_dir, 'icons')
-    os.makedirs(icons_dir, exist_ok=True)
+    The master is a white tile with the rings inside it (about 73% of the canvas),
+    so alpha cannot be used to find the rings: use the dark/coloured pixels.
+    """
+    import numpy as np
+    im = Image.open(path).convert("RGBA")
+    a = np.array(im).astype(int)
+    ink = ((255 - a[..., :3]).sum(-1) > 60) & (a[..., 3] > 20)
+    ys, xs = np.where(ink)
+    if not len(xs):
+        sys.exit("master icon has no ring pixels")
+    cx, cy = (xs.min() + xs.max() + 1) / 2, (ys.min() + ys.max() + 1) / 2
+    side = int(max(xs.max() - xs.min() + 1, ys.max() - ys.min() + 1))
+    left, top = int(round(cx - side / 2)), int(round(cy - side / 2))
+    art = im.crop((left, top, left + side, top + side))
+    # disc mask (supersampled) so the white tile corners vanish and only the ring disc remains
+    ss = 4
+    mask = Image.new("L", (side * ss, side * ss), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, side * ss - 1, side * ss - 1], fill=255)
+    mask = mask.resize((side, side), Image.Resampling.LANCZOS)
+    art.putalpha(mask)
+    return art
 
-    # Generate files
-    icon_512 = make_curvy_icon(512)
-    icon_192 = make_curvy_icon(192)
-    icon_maskable_512 = make_maskable_icon(512)
-    icon_maskable_192 = make_maskable_icon(192)
-    apple_icon = make_apple_touch_icon(180)
-    favicon_64 = make_curvy_icon(64)
 
-    icon_512.save(os.path.join(icons_dir, 'icon-512.png'), 'PNG')
-    icon_192.save(os.path.join(icons_dir, 'icon-192.png'), 'PNG')
-    icon_maskable_512.save(os.path.join(icons_dir, 'icon-maskable-512.png'), 'PNG')
-    icon_maskable_192.save(os.path.join(icons_dir, 'icon-maskable-192.png'), 'PNG')
-    apple_icon.save(os.path.join(icons_dir, 'apple-touch-icon.png'), 'PNG')
-    favicon_64.save(os.path.join(public_dir, 'favicon.png'), 'PNG')
-    favicon_64.save(os.path.join(public_dir, 'favicon.ico'), 'ICO')
+def compose(art, size, ring, bg=None, radius=0.0):
+    """Ring diameter = ring * size, centred. bg None = transparent, else RGB."""
+    s = size * 4  # supersample
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    if bg is not None:
+        d = ImageDraw.Draw(im)
+        if radius:
+            d.rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * radius), fill=bg + (255,))
+        else:
+            d.rectangle([0, 0, s, s], fill=bg + (255,))
+    a = int(s * ring)
+    im.alpha_composite(art.resize((a, a), Image.Resampling.LANCZOS), ((s - a) // 2, (s - a) // 2))
+    return im.resize((size, size), Image.Resampling.LANCZOS)
 
-    # Copy source daywin-icon-color.png into public
-    shutil.copyfile(src_path, os.path.join(public_dir, 'daywin-icon-color.png'))
-    shutil.copyfile(src_path, os.path.join(icons_dir, 'daywin-icon-color.png'))
 
-    # Generate favicon.svg embedding the exact icon
-    with open(os.path.join(icons_dir, 'icon-192.png'), 'rb') as f:
-        b64_icon = base64.b64encode(f.read()).decode('utf-8')
+def opaque(im):
+    """Flatten onto white and drop the alpha channel (RGB)."""
+    out = Image.new("RGB", im.size, WHITE)
+    out.paste(im, mask=im.getchannel("A"))
+    return out
 
-    svg_content = f'''<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 192 192" width="192" height="192">
-  <image width="192" height="192" href="data:image/png;base64,{b64_icon}" />
-</svg>'''
-    with open(os.path.join(public_dir, 'favicon.svg'), 'w', encoding='utf-8') as f:
-        f.write(svg_content)
 
-    print("All DayWin official icons generated successfully with curvy border radius!")
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    public = os.path.join(here, "..", "public")
+    icons = os.path.join(public, "icons")
+    os.makedirs(icons, exist_ok=True)
+    v = ICON_VERSION
 
-if __name__ == '__main__':
-    generate()
+    art = load_trimmed(os.path.join(here, "icon_master.png"))
+
+    out = {
+        f"icons/icon-192.{v}.png": compose(art, 192, RING_ANY, WHITE, TILE_RADIUS),
+        f"icons/icon-512.{v}.png": compose(art, 512, RING_ANY, WHITE, TILE_RADIUS),
+        f"icons/icon-maskable-192.{v}.png": opaque(compose(art, 192, RING_MASKABLE, WHITE)),
+        f"icons/icon-maskable-512.{v}.png": opaque(compose(art, 512, RING_MASKABLE, WHITE)),
+        f"icons/apple-touch-icon.{v}.png": opaque(compose(art, 180, RING_APPLE, WHITE)),
+        "favicon.png": compose(art, 64, RING_FAVICON),
+    }
+    # remove older versioned icon files so nothing stale ships
+    for f in os.listdir(icons):
+        if f.endswith(".png") and f".{v}." not in f:
+            os.remove(os.path.join(icons, f))
+            print("removed stale", f)
+    for name, im in out.items():
+        im.save(os.path.join(public, name), "PNG")
+        print("wrote", name, im.size, im.mode)
+
+    ico = [compose(art, s, RING_FAVICON) for s in (16, 32, 48, 64)]
+    ico[-1].save(os.path.join(public, "favicon.ico"), format="ICO",
+                 sizes=[(i.width, i.height) for i in ico], append_images=ico[:-1])
+    print("wrote favicon.ico")
+
+
+if __name__ == "__main__":
+    main()

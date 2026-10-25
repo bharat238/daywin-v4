@@ -79,11 +79,11 @@ export function AppIcon({ size, vals, pct }: { size: number; vals: { c: string; 
 export function Logo({ size }: { size: number }) {
   return (
     <img
-      src="./icons/icon-192.png"
+      src="./icons/icon-192.v3.png"
       width={size}
       height={size}
       alt="DayWin"
-      style={{ borderRadius: '50%', display: 'block' }}
+      style={{ borderRadius: `${Math.round(size * 0.24)}px`, display: 'block' }}
     />
   );
 }

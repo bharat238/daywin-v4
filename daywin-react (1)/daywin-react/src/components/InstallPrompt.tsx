@@ -116,7 +116,7 @@ export default function InstallPrompt() {
         <div className="pwa-header">
           <div className="pwa-app-icon" aria-hidden="true">
             <img
-              src="./icons/icon-192.png"
+              src="./icons/icon-192.v3.png"
               alt="DayWin"
               className="pwa-icon-img"
               width="54"
