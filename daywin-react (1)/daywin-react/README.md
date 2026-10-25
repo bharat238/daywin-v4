@@ -47,33 +47,50 @@ Do these steps once, in this order:
    `supabase secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:you@example.com CARD_HMAC_SECRET=<long random>`
    (`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically.)
 7. **Apply the migration:** `supabase db push`, or paste
-   `supabase/migrations/20261101000000_notifications.sql` into the SQL editor.
+   `supabase/migrations/20261025160000_notifications.sql` into the SQL editor. It creates the tables,
+   the RLS policies, the grants and the server-only helper functions -- and deliberately schedules
+   nothing.
 8. **Store the cron secrets in Vault:**
    `select vault.create_secret('<service_role_key>', 'service_role_key');`
    `select vault.create_secret('https://<ref>.supabase.co', 'project_url');`
 9. **Deploy the Edge Functions** (added in the later notification phases):
    `supabase functions deploy send-due send-digests card reminder-action --no-verify-jwt`.
-10. **Add the Vercel env vars** (Project -> Settings -> Environment Variables, Production *and*
+10. **Activate the cron schedule** with `supabase/optional/notifications_cron.sql`. It is not a
+    migration, so nothing runs it for you. Section 1 (nightly housekeeping) is safe any time from
+    step 3 onwards. Section 2 posts to the two Edge Functions: run it only after step 9 **and** after
+    flipping `activate_edge_jobs` to `true`, otherwise the jobs would fire every minute against
+    functions that do not exist yet.
+11. **Add the Vercel env vars** (Project -> Settings -> Environment Variables, Production *and*
     Preview): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_VAPID_PUBLIC_KEY`
     (`VITE_CARD_BASE` is added in the card-image phase).
-11. **Upload the card fonts** to a PUBLIC Storage bucket named `assets`: `Urbanist-800.ttf` (already
+12. **Upload the card fonts** to a PUBLIC Storage bucket named `assets`: `Urbanist-800.ttf` (already
     in `scripts/`) and DM Sans 500/700 `.ttf`.
 
-Cron jobs are created by the migration; check them with `select * from cron.job;`.
+Check the schedule with `select jobname, schedule, active from cron.job;` and switch one off with
+`select cron.unschedule('daywin-send-due');`.
+
+### Migration versions
+
+Migrations are ordered by timestamp, so every new file must be **greater** than `20261025160000`.
+`supabase migration new <name>` generates a correctly stamped file for you.
 
 ### Local development and tests
 
-    supabase start        # needs Docker
+    supabase start        # needs Docker Desktop running
     supabase db reset     # applies supabase/migrations/ then supabase/seed.sql
     supabase test db      # runs the pgTAP tests in supabase/tests/
     supabase stop
 
+The schema migration needs no extensions, so `supabase db reset` works on a local stack before
+`pg_cron` / `pg_net` are enabled. Files under `supabase/optional/` are never executed by the CLI and
+have to be run by hand.
+
 `supabase/tests/rls_notifications.test.sql` proves row level security works: a signed-in user can
-only read and write rows where `user_id = auth.uid()`, and `digest_log` (server-only) is invisible to
-clients.
+only read and write rows where `user_id = auth.uid()`, `digest_log` (server-only) is invisible to
+clients, and the three helper functions cannot be executed by `authenticated`.
 
 ### Client environment variables
 
-Copy `.env.example` to `.env` (git-ignored) and fill in the values from step 10:
+Copy `.env.example` to `.env` (git-ignored) and fill in the values from step 11:
 `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_VAPID_PUBLIC_KEY`.
 
