@@ -1,6 +1,14 @@
--- DayWin notifications schema
-create extension if not exists pg_cron;
-create extension if not exists pg_net;
+-- DayWin notifications schema  (version 20261025160000)
+--
+-- Scope: schema, row level security, client grants and the server-only helper functions.
+-- It deliberately contains NO cron.schedule() and NO create extension:
+--   * `send-due` / `send-digests` are Edge Functions that do not exist yet, and a cron job
+--     calling a missing function fires every minute and only produces 404 noise;
+--   * pg_cron / pg_net are enabled from the dashboard.
+-- Both belong to supabase/optional/notifications_cron.sql, which is never applied by
+-- `supabase db push` / `supabase db reset`.
+--
+-- New migrations must use a version greater than 20261025160000.
 
 -- ---------- preferences ----------
 create table public.notif_prefs (
@@ -124,16 +132,28 @@ begin
 end $$;
 -- digest_log: no client policy on purpose (server only).
 
--- ---------- explicit grants for the client role ----------
--- New Supabase projects no longer auto-expose tables created in `public`, so the PWA (anonymous
--- sign-in uses the `authenticated` role) needs explicit grants. RLS still restricts every row to
--- its owner. digest_log deliberately gets no grant at all.
+-- ---------- explicit grants ----------
+-- New Supabase projects no longer auto-expose entities created in `public`
+-- (config.toml: auto_expose_new_tables is gone). Nothing is reachable until it is granted,
+-- so grant exactly what each role needs. RLS still restricts every row to its owner.
+--
+-- The PWA: anonymous sign-in issues a real user with the `authenticated` role.
 grant select, insert, update, delete on public.notif_prefs        to authenticated;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
 grant select, insert, update, delete on public.reminders          to authenticated;
 grant select, insert, update, delete on public.task_done          to authenticated;
 grant select, insert, update, delete on public.day_stats          to authenticated;
 grant select, insert, update, delete on public.pending_actions    to authenticated;
+-- `digest_log` gets no grant for `authenticated` and no policy: it is server-only.
+
+-- The Edge Functions call with the service_role key (RLS-exempt, but still needs table rights).
+grant select, insert, update, delete on public.notif_prefs        to service_role;
+grant select, insert, update, delete on public.push_subscriptions to service_role;
+grant select, insert, update, delete on public.reminders          to service_role;
+grant select, insert, update, delete on public.task_done          to service_role;
+grant select, insert, update, delete on public.day_stats          to service_role;
+grant select, insert, update, delete on public.digest_log         to service_role;
+grant select, insert, update, delete on public.pending_actions    to service_role;
 
 -- ---------- claim due reminders atomically ----------
 create or replace function public.claim_due_reminders(p_limit int default 200)
@@ -155,9 +175,10 @@ language sql security definer set search_path = public as $$
   from due where r.id = due.id
   returning r.*;
 $$;
-revoke all on function public.claim_due_reminders from public, anon, authenticated;
+revoke all on function public.claim_due_reminders(int) from public, anon, authenticated;
+grant execute on function public.claim_due_reminders(int) to service_role;
 
--- ---------- which digests are due right now (per user local time, +-1 minute window) ----------
+-- ---------- which digests are due right now (per user local time) ----------
 create or replace function public.due_digests()
 returns table (user_id uuid, kind text, period_key text, local_date date)
 language sql security definer set search_path = public as $$
@@ -175,7 +196,8 @@ language sql security definer set search_path = public as $$
   union all
   select user_id, 'streak_risk', to_char(ld,'YYYY-MM-DD'), ld from t where streak_risk and hm = streak_time;
 $$;
-revoke all on function public.due_digests from public, anon, authenticated;
+revoke all on function public.due_digests() from public, anon, authenticated;
+grant execute on function public.due_digests() to service_role;
 
 -- ---------- aggregates for digest copy ----------
 create or replace function public.period_stats(p_user uuid, p_from date, p_to date)
@@ -192,25 +214,7 @@ language sql security definer set search_path = public as $$
          coalesce(max(streak),0)
   from public.day_stats where user_id = p_user and local_date between p_from and p_to;
 $$;
-revoke all on function public.period_stats from public, anon, authenticated;
+revoke all on function public.period_stats(uuid, date, date) from public, anon, authenticated;
+grant execute on function public.period_stats(uuid, date, date) to service_role;
 
--- ---------- cron: every minute ----------
-select cron.schedule('daywin-send-due', '* * * * *', $$
-  select net.http_post(
-    url     := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/send-due',
-    headers := jsonb_build_object('Content-Type','application/json',
-               'Authorization','Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
-    body    := '{}'::jsonb);
-$$);
-select cron.schedule('daywin-send-digests', '* * * * *', $$
-  select net.http_post(
-    url     := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/send-digests',
-    headers := jsonb_build_object('Content-Type','application/json',
-               'Authorization','Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'service_role_key')),
-    body    := '{}'::jsonb);
-$$);
--- housekeeping: old reminders
-select cron.schedule('daywin-clean', '15 3 * * *', $$
-  delete from public.reminders where fire_at < now() - interval '3 days';
-  delete from public.pending_actions where applied_at < now() - interval '14 days';
-$$);
+-- Cron is NOT scheduled here. See supabase/optional/notifications_cron.sql.

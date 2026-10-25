@@ -2,7 +2,7 @@
 -- Run with: supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(14);
 
 -- ---------- fixtures (created as the superuser, like the service role would) ----------
 insert into auth.users (instance_id, id, aud, role, email, email_confirmed_at, created_at, updated_at)
@@ -54,8 +54,8 @@ select results_eq('select count(*)::int from public.pending_actions',    array[1
 select is_empty($$ select 1 from public.reminders where user_id = '22222222-2222-2222-2222-222222222222' $$,
   'A cannot read user B reminders');
 
-select is_empty($$ select 1 from public.digest_log $$,
-  'digest_log has no client policy, so A reads nothing');
+select throws_ok($$ select 1 from public.digest_log $$,
+  '42501', null, 'digest_log is server-only: clients have no grant at all');
 
 select throws_ok(
   $$ insert into public.reminders (user_id, local_date, item_id, kind, fire_at, title, body)
@@ -69,6 +69,12 @@ select lives_ok(
 
 select is_empty($$ delete from public.task_done where user_id = '22222222-2222-2222-2222-222222222222' returning 1 $$,
   'A cannot delete user B task_done rows');
+
+select throws_ok($$ select public.period_stats(auth.uid(), current_date, current_date) $$,
+  '42501', null, 'clients cannot execute period_stats');
+
+select throws_ok($$ select public.claim_due_reminders(1) $$,
+  '42501', null, 'clients cannot execute claim_due_reminders');
 
 select * from finish();
 rollback;
