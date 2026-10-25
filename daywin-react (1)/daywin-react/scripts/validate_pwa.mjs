@@ -167,10 +167,10 @@ function checkManifest(manifestPath) {
   }
 
   const required = [
-    { src: 'icon-192.v2.png', purpose: 'any', sizes: '192x192' },
-    { src: 'icon-512.v2.png', purpose: 'any', sizes: '512x512' },
-    { src: 'icon-maskable-192.v2.png', purpose: 'maskable', sizes: '192x192' },
-    { src: 'icon-maskable-512.v2.png', purpose: 'maskable', sizes: '512x512' },
+    { src: 'icon-192.v3.png', purpose: 'any', sizes: '192x192' },
+    { src: 'icon-512.v3.png', purpose: 'any', sizes: '512x512' },
+    { src: 'icon-maskable-192.v3.png', purpose: 'maskable', sizes: '192x192' },
+    { src: 'icon-maskable-512.v3.png', purpose: 'maskable', sizes: '512x512' },
   ];
 
   for (const req of required) {
@@ -193,27 +193,103 @@ function checkManifest(manifestPath) {
   return true;
 }
 
+
+/**
+ * Minimal PNG decoder (8-bit, non-interlaced, RGB/RGBA) so the build can measure
+ * real pixels without extra dependencies.
+ */
+import zlib from 'node:zlib';
+function decodePng(buf) {
+  let pos = 8, w = 0, h = 0, ct = 0, bd = 0, il = 0;
+  const idat = [];
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.subarray(pos + 4, pos + 8).toString('ascii');
+    const data = buf.subarray(pos + 8, pos + 8 + len);
+    if (type === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); bd = data[8]; ct = data[9]; il = data[12]; }
+    if (type === 'IDAT') idat.push(data);
+    if (type === 'IEND') break;
+    pos += 12 + len;
+  }
+  if (bd !== 8 || il !== 0 || (ct !== 2 && ct !== 6)) throw new Error(`unsupported PNG (bitDepth ${bd}, colorType ${ct}, interlace ${il})`);
+  const bpp = ct === 6 ? 4 : 3;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const stride = w * bpp;
+  const px = Buffer.alloc(h * stride);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)];
+    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? px[y * stride + x - bpp] : 0;
+      const b = y > 0 ? px[(y - 1) * stride + x] : 0;
+      const c = x >= bpp && y > 0 ? px[(y - 1) * stride + x - bpp] : 0;
+      let v = row[x];
+      if (f === 1) v += a;
+      else if (f === 2) v += b;
+      else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      px[y * stride + x] = v & 255;
+    }
+  }
+  return { w, h, bpp, px };
+}
+
+/** Real ring width (0..1 of canvas) = bounding box of dark/coloured, non-transparent pixels. */
+function ringWidth(img) {
+  const { w, h, bpp, px } = img;
+  let minX = w, maxX = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * bpp;
+    const alpha = bpp === 4 ? px[i + 3] : 255;
+    if (alpha > 20 && (255 - px[i]) + (255 - px[i + 1]) + (255 - px[i + 2]) > 60) { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+  }
+  return maxX < 0 ? 0 : (maxX - minX + 1) / w;
+}
+
+function checkRingAndAlpha(iconsDir) {
+  const rules = [
+    ['icon-192.v3.png', 0.60, 0.72, false],
+    ['icon-512.v3.png', 0.60, 0.72, false],
+    ['icon-maskable-192.v3.png', 0.52, 0.64, true],
+    ['icon-maskable-512.v3.png', 0.52, 0.64, true],
+    ['apple-touch-icon.v3.png', 0.60, 0.72, true],
+  ];
+  let ok = true;
+  for (const [name, lo, hi, mustBeOpaque] of rules) {
+    const img = decodePng(fs.readFileSync(path.join(iconsDir, name)));
+    const rw = ringWidth(img);
+    if (rw < lo || rw > hi) { console.error(`FAIL: ${name} ring width ${rw.toFixed(2)} outside ${lo}-${hi}`); ok = false; }
+    else console.log(`PASS: ${name} ring width ${rw.toFixed(2)} (${lo}-${hi})`);
+    if (mustBeOpaque) {
+      let transparent = img.bpp === 4;
+      if (transparent) { transparent = false; for (let i = 3; i < img.px.length; i += 4) if (img.px[i] < 255) { transparent = true; break; } }
+      if (transparent) { console.error(`FAIL: ${name} must be fully opaque`); ok = false; }
+    }
+  }
+  return ok;
+}
+
 function main() {
   const iconsDir = path.join(distDir, 'icons');
   const manifestPath = path.join(distDir, 'manifest.webmanifest');
 
   // Files to check for byte-identity
   const filesToCheck = [
-    path.join(iconsDir, 'icon-192.v2.png'),
-    path.join(iconsDir, 'icon-512.v2.png'),
-    path.join(iconsDir, 'icon-maskable-192.v2.png'),
-    path.join(iconsDir, 'icon-maskable-512.v2.png'),
-    path.join(iconsDir, 'apple-touch-icon.v2.png'),
+    path.join(iconsDir, 'icon-192.v3.png'),
+    path.join(iconsDir, 'icon-512.v3.png'),
+    path.join(iconsDir, 'icon-maskable-192.v3.png'),
+    path.join(iconsDir, 'icon-maskable-512.v3.png'),
+    path.join(iconsDir, 'apple-touch-icon.v3.png'),
     path.join(distDir, 'favicon.png'),
   ];
 
   // Files to check for dimensions
   const sizeChecks = [
-    [path.join(iconsDir, 'icon-192.v2.png'), [192, 192]],
-    [path.join(iconsDir, 'icon-512.v2.png'), [512, 512]],
-    [path.join(iconsDir, 'icon-maskable-192.v2.png'), [192, 192]],
-    [path.join(iconsDir, 'icon-maskable-512.v2.png'), [512, 512]],
-    [path.join(iconsDir, 'apple-touch-icon.v2.png'), [180, 180]],
+    [path.join(iconsDir, 'icon-192.v3.png'), [192, 192]],
+    [path.join(iconsDir, 'icon-512.v3.png'), [512, 512]],
+    [path.join(iconsDir, 'icon-maskable-192.v3.png'), [192, 192]],
+    [path.join(iconsDir, 'icon-maskable-512.v3.png'), [512, 512]],
+    [path.join(iconsDir, 'apple-touch-icon.v3.png'), [180, 180]],
     [path.join(distDir, 'favicon.png'), [64, 64]],
   ];
 
@@ -230,12 +306,17 @@ function main() {
   }
 
   // Check 3: Apple touch icon size
-  if (!checkAppleTouchIcon(path.join(iconsDir, 'apple-touch-icon.v2.png'))) {
+  if (!checkAppleTouchIcon(path.join(iconsDir, 'apple-touch-icon.v3.png'))) {
     allPass = false;
   }
 
   // Check 4: Manifest configuration
   if (!checkManifest(manifestPath)) {
+    allPass = false;
+  }
+
+  // Check 5: real ring size + opacity measured from pixels
+  if (!checkRingAndAlpha(iconsDir)) {
     allPass = false;
   }
 

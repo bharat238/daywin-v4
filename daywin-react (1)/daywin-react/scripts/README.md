@@ -28,11 +28,11 @@ Place your master icon artwork in `scripts/icon_master.png` before running the s
 
 The script generates the following icons with proper padding:
 
-- `public/icons/icon-192.png` - 192x192, white rounded tile, 70% ring diameter
-- `public/icons/icon-512.png` - 512x512, white rounded tile, 70% ring diameter
-- `public/icons/icon-maskable-192.png` - 192x192, full-bleed white, 60% ring diameter
-- `public/icons/icon-maskable-512.png` - 512x512, full-bleed white, 60% ring diameter
-- `public/icons/apple-touch-icon.png` - 180x180, opaque white, 68% ring diameter
+- `public/icons/icon-192.v3.png` - 192x192, white rounded tile, 66% ring diameter
+- `public/icons/icon-512.v3.png` - 512x512, white rounded tile, 66% ring diameter
+- `public/icons/icon-maskable-192.v3.png` - 192x192, full-bleed white, 58% ring diameter
+- `public/icons/icon-maskable-512.v3.png` - 512x512, full-bleed white, 58% ring diameter
+- `public/icons/apple-touch-icon.v3.png` - 180x180, opaque white, 66% ring diameter
 - `public/favicon.png` - 64x64, transparent, 94% ring diameter
 - `public/favicon.ico` - Multi-size favicon (16, 32, 48, 64)
 
@@ -63,3 +63,8 @@ node scripts/validate_pwa.mjs
 ```
 
 This script is run automatically as part of `npm run build` via the `postbuild` hook.
+
+
+## Ring size rule
+Fractions are the REAL ring width divided by the canvas (the master is trimmed to its rings first).
+`validate_pwa.mjs` measures this from pixels on every build. Bump `ICON_VERSION` whenever the art changes.
