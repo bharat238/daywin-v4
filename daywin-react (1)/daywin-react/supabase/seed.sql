@@ -1,0 +1,3 @@
+-- Local development seed data, loaded by `supabase db reset`.
+-- Intentionally empty: DayWin keeps all user data on the device (localStorage key "daywin.v2"),
+-- so the local database only needs the schema from supabase/migrations/.
