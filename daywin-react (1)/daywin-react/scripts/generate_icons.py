@@ -18,9 +18,10 @@ from PIL import Image, ImageDraw
 RING_MASKABLE = 0.58   # Android home screen. Full-bleed white, inside the 80% safe circle
 RING_ANY = 0.66        # purpose "any" + in-app logo, on a rounded white tile
 RING_APPLE = 0.66      # iOS home screen, opaque
-RING_FAVICON = 0.94    # browser tab, transparent
+RING_FAVICON = 0.80    # browser tab: rings on a white rounded-square tile (NOT a bare disc)
 TILE_RADIUS = 0.22     # rounded tile radius for "any"
 ICON_VERSION = "v3"    # bump on EVERY art change so no cache can keep old files
+FAVICON_VERSION = "v4" # favicon file name version (browsers cache favicons for days)
 # ---------------------------------------------------------------------------
 
 WHITE = (255, 255, 255)
@@ -89,19 +90,22 @@ def main():
         f"icons/icon-maskable-192.{v}.png": opaque(compose(art, 192, RING_MASKABLE, WHITE)),
         f"icons/icon-maskable-512.{v}.png": opaque(compose(art, 512, RING_MASKABLE, WHITE)),
         f"icons/apple-touch-icon.{v}.png": opaque(compose(art, 180, RING_APPLE, WHITE)),
-        "favicon.png": compose(art, 64, RING_FAVICON),
-        f"favicon-48.{v}.png": compose(art, 48, RING_FAVICON),   # the <link rel="icon"> in index.html (versioned = cache-proof)
+        "favicon.png": compose(art, 64, RING_FAVICON, WHITE, TILE_RADIUS),
+        f"favicon-48.{FAVICON_VERSION}.png": compose(art, 48, RING_FAVICON, WHITE, TILE_RADIUS),   # the <link rel="icon"> in index.html (versioned = cache-proof)
     }
     # remove older versioned icon files so nothing stale ships
     for f in os.listdir(icons):
         if f.endswith(".png") and f".{v}." not in f:
             os.remove(os.path.join(icons, f))
             print("removed stale", f)
+    for f in os.listdir(public):
+        if f.startswith("favicon-") and f.endswith(".png") and f".{FAVICON_VERSION}." not in f:
+            os.remove(os.path.join(public, f)); print("removed stale", f)
     for name, im in out.items():
         im.save(os.path.join(public, name), "PNG")
         print("wrote", name, im.size, im.mode)
 
-    ico = [compose(art, s, RING_FAVICON) for s in (16, 32, 48, 64)]
+    ico = [compose(art, s, RING_FAVICON, WHITE, TILE_RADIUS) for s in (16, 32, 48, 64)]
     ico[-1].save(os.path.join(public, "favicon.ico"), format="ICO",
                  sizes=[(i.width, i.height) for i in ico], append_images=ico[:-1])
     print("wrote favicon.ico")

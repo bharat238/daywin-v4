@@ -281,7 +281,7 @@ function main() {
     path.join(iconsDir, 'icon-maskable-512.v3.png'),
     path.join(iconsDir, 'apple-touch-icon.v3.png'),
     path.join(distDir, 'favicon.png'),
-    path.join(distDir, 'favicon-48.v3.png'),
+    path.join(distDir, 'favicon-48.v4.png'),
   ];
 
   // Files to check for dimensions
@@ -292,7 +292,7 @@ function main() {
     [path.join(iconsDir, 'icon-maskable-512.v3.png'), [512, 512]],
     [path.join(iconsDir, 'apple-touch-icon.v3.png'), [180, 180]],
     [path.join(distDir, 'favicon.png'), [64, 64]],
-    [path.join(distDir, 'favicon-48.v3.png'), [48, 48]],
+    [path.join(distDir, 'favicon-48.v4.png'), [48, 48]],
   ];
 
   let allPass = true;
