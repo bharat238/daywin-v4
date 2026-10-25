@@ -18,19 +18,36 @@
 //    SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY               - injected automatically
 //    VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT    - `supabase secrets set ...`
 //
+//  Web Push is handled by `@negrel/webpush` (JSR), which implements RFC 8291/8292 on Web Crypto
+//  and `fetch` alone, instead of the Node `web-push` package. The VAPID secrets stay in the
+//  base64url raw format that `npx web-push generate-vapid-keys` prints and that the client
+//  already passes to `applicationServerKey` (see src/lib/notif/push.ts).
+//
 //  This function only reads and writes the rows the notification schema already defines
 //  (public.reminders, public.push_subscriptions). It creates, alters and drops nothing, and
 //  it never touches application data: the app keeps its state in localStorage (daywin.v2).
 // ============================================================================
 
-import { createClient } from '@supabase/supabase-js'
-import webpush from 'web-push'
+// Explicit `npm:` / `jsr:` prefixes, never a bare specifier: Supabase Edge Functions only resolve
+// prefixed remote specifiers, and a bare `web-push` fails to bundle with
+// `Relative import path "web-push" not prefixed with /, ./, or ../`. Pinned here so the file
+// resolves in the dashboard editor too, without depending on the import map in deno.json.
+// `no-import-prefix` wants the opposite (a bare specifier backed by that import map) -- which is
+// exactly the form Supabase rejects -- so it is suppressed deliberately.
+// deno-lint-ignore no-import-prefix
+import { createClient } from 'npm:@supabase/supabase-js@2'
+// deno-lint-ignore no-import-prefix
+import * as webpush from 'jsr:@negrel/webpush@0.5.0'
 
 const CLAIM_LIMIT = 200
 const SEND_CONCURRENCY = 10
 const MESSAGE_TTL_SECONDS = 60 * 60
 const DEAD_ENDPOINT_STATUSES = new Set([404, 410])
 const DEFAULT_ICON = '/icons/icon-192.v3.png'
+// `npx web-push generate-vapid-keys` prints raw keys: a 65 byte uncompressed P-256 public point
+// and a 32 byte private scalar.
+const VAPID_PUBLIC_KEY_BYTES = 65
+const VAPID_PRIVATE_KEY_BYTES = 32
 
 type Reminder = {
   id: string
@@ -72,16 +89,62 @@ function safelyEqual(a: string, b: string): boolean {
   return diff === 0
 }
 
+/** `PushMessageError` keeps its message in `toString()`, so fall back to that when `message` is empty. */
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
+  if (err instanceof Error && err.message) return err.message
+  return String(err)
 }
 
+/**
+ * The push service's HTTP status, when the failure came back as a response. `@negrel/webpush`
+ * throws a `PushMessageError` holding the `Response`; a DNS/TLS failure throws before there is
+ * any response, and counts as a plain failure rather than a dead endpoint.
+ */
 function pushErrorStatus(err: unknown): number | undefined {
-  if (typeof err === 'object' && err !== null && 'statusCode' in err) {
-    const code = (err as { statusCode?: unknown }).statusCode
-    if (typeof code === 'number') return code
+  if (typeof err !== 'object' || err === null || !('response' in err)) return undefined
+  const response = (err as { response?: unknown }).response
+  if (typeof response !== 'object' || response === null || !('status' in response)) return undefined
+  const status = (response as { status?: unknown }).status
+  return typeof status === 'number' ? status : undefined
+}
+
+/** base64url -> bytes. The VAPID secrets, Web Crypto and the stored subscription keys all use it. */
+function fromBase64Url(value: string): Uint8Array {
+  const base64 = value.trim().replace(/-/g, '+').replace(/_/g, '/')
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+  const binary = atob(padded)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/**
+ * Turn the raw base64url VAPID secrets into the CryptoKeyPair `@negrel/webpush` expects, which it
+ * imports from JWK. The public key is an uncompressed P-256 point (`0x04 || X || Y`) and the
+ * private key is the matching 32 byte scalar, so the JWK is those bytes re-labelled -- which is
+ * also why the same secrets keep working for the client's `applicationServerKey`.
+ */
+async function vapidKeysFromEnv(publicKey: string, privateKey: string): Promise<CryptoKeyPair> {
+  const rawPublic = fromBase64Url(publicKey)
+  if (rawPublic.length !== VAPID_PUBLIC_KEY_BYTES || rawPublic[0] !== 0x04) {
+    throw new Error(`VAPID_PUBLIC_KEY must be a ${VAPID_PUBLIC_KEY_BYTES} byte uncompressed P-256 point, got ${rawPublic.length} bytes`)
   }
-  return undefined
+  const rawPrivate = fromBase64Url(privateKey)
+  if (rawPrivate.length !== VAPID_PRIVATE_KEY_BYTES) {
+    throw new Error(`VAPID_PRIVATE_KEY must be a ${VAPID_PRIVATE_KEY_BYTES} byte P-256 scalar, got ${rawPrivate.length} bytes`)
+  }
+  const x = toBase64Url(rawPublic.subarray(1, 33))
+  const y = toBase64Url(rawPublic.subarray(33, 65))
+  return await webpush.importVapidKeys({
+    publicKey: { kty: 'EC', crv: 'P-256', x, y },
+    privateKey: { kty: 'EC', crv: 'P-256', x, y, d: toBase64Url(rawPrivate) },
+  })
 }
 
 /** Payload the service worker reads in its `push` listener. */
@@ -124,8 +187,14 @@ async function handler(req: Request): Promise<Response> {
     console.error('send-due: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY missing. Run: supabase secrets set VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:you@example.com')
     return json({ error: 'vapid secrets missing' }, 500)
   }
+  // One ApplicationServer per run: it holds the sender's ECDH keypair, whose public half travels
+  // in every payload header so the push service can decrypt what we encrypt.
+  let appServer: webpush.ApplicationServer
   try {
-    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey)
+    appServer = await webpush.ApplicationServer.new({
+      contactInformation: vapidSubject,
+      vapidKeys: await vapidKeysFromEnv(vapidPublicKey, vapidPrivateKey),
+    })
   } catch (err) {
     console.error('send-due: VAPID keys rejected:', errorMessage(err))
     return json({ error: 'vapid secrets invalid' }, 500)
@@ -214,11 +283,14 @@ async function handler(req: Request): Promise<Response> {
       const results = await Promise.all(
         jobs.slice(i, i + SEND_CONCURRENCY).map(async ({ reminder, sub }) => {
           try {
-            await webpush.sendNotification(
-              { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh!, auth: sub.auth! } },
-              payloadFor(reminder),
-              { TTL: MESSAGE_TTL_SECONDS, urgency: 'high' },
-            )
+            const subscriber = appServer.subscribe({
+              endpoint: sub.endpoint,
+              keys: { p256dh: sub.p256dh!, auth: sub.auth! },
+            })
+            await subscriber.pushTextMessage(payloadFor(reminder), {
+              ttl: MESSAGE_TTL_SECONDS,
+              urgency: webpush.Urgency.High,
+            })
             return { reminder, sub, ok: true as const }
           } catch (err) {
             return { reminder, sub, ok: false as const, status: pushErrorStatus(err), message: errorMessage(err) }
