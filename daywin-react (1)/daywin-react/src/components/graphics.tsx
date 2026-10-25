@@ -79,7 +79,7 @@ export function AppIcon({ size, vals, pct }: { size: number; vals: { c: string; 
 export function Logo({ size }: { size: number }) {
   return (
     <img
-      src="./icons/icon-192.png"
+      src="./icons/icon-192.v2.png"
       width={size}
       height={size}
       alt="DayWin"

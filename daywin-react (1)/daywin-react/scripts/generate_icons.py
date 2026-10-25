@@ -14,11 +14,12 @@ import os
 import sys
 
 # Ring diameter fractions for each icon type
-FRACTION_ANY = 1.00           # icon-192/512 (purpose any): use full icon
-FRACTION_MASKABLE = 0.75     # maskable icons: 75% to fit in safe zone
-FRACTION_APPLE = 0.95        # apple-touch-icon: 95% (near full)
-FRACTION_FAVICON = 1.00      # favicon: use full icon
+FRACTION_ANY = 0.60           # icon-192/512 (purpose any): 60% ring diameter
+FRACTION_MASKABLE = 0.55     # maskable icons: 55% to fit in safe zone
+FRACTION_APPLE = 0.69        # apple-touch-icon: 69% (iOS safe zone)
+FRACTION_FAVICON = 0.94      # favicon: 94% (full visibility)
 BORDER_RADIUS_ANY = 0.22     # Rounded tile radius for "any" icons
+ICON_VERSION = "v2"           # Version suffix for cache busting
 
 def load_master(path):
     """Load the master icon."""
@@ -122,8 +123,9 @@ def create_apple_touch_icon(master, size=180):
     """
     Create Apple touch icon: exactly 180x180, opaque white, square corners.
     iOS adds rounded corners automatically.
+    Must be fully opaque (no alpha channel).
     """
-    img = Image.new('RGBA', (size, size), (255, 255, 255, 255))
+    img = Image.new('RGB', (size, size), (255, 255, 255))
     
     # Calculate art size
     art_size = int(size * FRACTION_APPLE)
@@ -131,9 +133,13 @@ def create_apple_touch_icon(master, size=180):
     # Resize master to target size with supersampling
     art_resized = resize_with_supersample(master, art_size)
     
+    # Convert to RGB to remove alpha, then paste
+    art_rgb = Image.new('RGB', (art_size, art_size), (255, 255, 255))
+    art_rgb.paste(art_resized, (0, 0), art_resized)
+    
     # Center the art
     offset = (size - art_size) // 2
-    img.paste(art_resized, (offset, offset))
+    img.paste(art_rgb, (offset, offset))
     
     return img
 
@@ -190,18 +196,18 @@ def main():
     os.makedirs(icons_dir, exist_ok=True)
     os.makedirs(public_dir, exist_ok=True)
     
-    # Generate icons
+    # Generate icons with version suffix for cache busting
     outputs = [
         # Direct icons for "any" purpose (no white background)
-        (create_any_icon(master, 192), os.path.join(icons_dir, 'icon-192.png')),
-        (create_any_icon(master, 512), os.path.join(icons_dir, 'icon-512.png')),
+        (create_any_icon(master, 192), os.path.join(icons_dir, f'icon-192.{ICON_VERSION}.png')),
+        (create_any_icon(master, 512), os.path.join(icons_dir, f'icon-512.{ICON_VERSION}.png')),
         
         # Full-bleed maskable icons
-        (create_maskable_icon(master, 192, FRACTION_MASKABLE), os.path.join(icons_dir, 'icon-maskable-192.png')),
-        (create_maskable_icon(master, 512, FRACTION_MASKABLE), os.path.join(icons_dir, 'icon-maskable-512.png')),
+        (create_maskable_icon(master, 192, FRACTION_MASKABLE), os.path.join(icons_dir, f'icon-maskable-192.{ICON_VERSION}.png')),
+        (create_maskable_icon(master, 512, FRACTION_MASKABLE), os.path.join(icons_dir, f'icon-maskable-512.{ICON_VERSION}.png')),
         
         # Apple touch icon
-        (create_apple_touch_icon(master, 180), os.path.join(icons_dir, 'apple-touch-icon.png')),
+        (create_apple_touch_icon(master, 180), os.path.join(icons_dir, f'apple-touch-icon.{ICON_VERSION}.png')),
         
         # Favicon
         (create_favicon(master, 64), os.path.join(public_dir, 'favicon.png')),

@@ -167,10 +167,10 @@ function checkManifest(manifestPath) {
   }
 
   const required = [
-    { src: 'icon-192.png', purpose: 'any', sizes: '192x192' },
-    { src: 'icon-512.png', purpose: 'any', sizes: '512x512' },
-    { src: 'icon-maskable-192.png', purpose: 'maskable', sizes: '192x192' },
-    { src: 'icon-maskable-512.png', purpose: 'maskable', sizes: '512x512' },
+    { src: 'icon-192.v2.png', purpose: 'any', sizes: '192x192' },
+    { src: 'icon-512.v2.png', purpose: 'any', sizes: '512x512' },
+    { src: 'icon-maskable-192.v2.png', purpose: 'maskable', sizes: '192x192' },
+    { src: 'icon-maskable-512.v2.png', purpose: 'maskable', sizes: '512x512' },
   ];
 
   for (const req of required) {
@@ -199,21 +199,21 @@ function main() {
 
   // Files to check for byte-identity
   const filesToCheck = [
-    path.join(iconsDir, 'icon-192.png'),
-    path.join(iconsDir, 'icon-512.png'),
-    path.join(iconsDir, 'icon-maskable-192.png'),
-    path.join(iconsDir, 'icon-maskable-512.png'),
-    path.join(iconsDir, 'apple-touch-icon.png'),
+    path.join(iconsDir, 'icon-192.v2.png'),
+    path.join(iconsDir, 'icon-512.v2.png'),
+    path.join(iconsDir, 'icon-maskable-192.v2.png'),
+    path.join(iconsDir, 'icon-maskable-512.v2.png'),
+    path.join(iconsDir, 'apple-touch-icon.v2.png'),
     path.join(distDir, 'favicon.png'),
   ];
 
   // Files to check for dimensions
   const sizeChecks = [
-    [path.join(iconsDir, 'icon-192.png'), [192, 192]],
-    [path.join(iconsDir, 'icon-512.png'), [512, 512]],
-    [path.join(iconsDir, 'icon-maskable-192.png'), [192, 192]],
-    [path.join(iconsDir, 'icon-maskable-512.png'), [512, 512]],
-    [path.join(iconsDir, 'apple-touch-icon.png'), [180, 180]],
+    [path.join(iconsDir, 'icon-192.v2.png'), [192, 192]],
+    [path.join(iconsDir, 'icon-512.v2.png'), [512, 512]],
+    [path.join(iconsDir, 'icon-maskable-192.v2.png'), [192, 192]],
+    [path.join(iconsDir, 'icon-maskable-512.v2.png'), [512, 512]],
+    [path.join(iconsDir, 'apple-touch-icon.v2.png'), [180, 180]],
     [path.join(distDir, 'favicon.png'), [64, 64]],
   ];
 
@@ -230,7 +230,7 @@ function main() {
   }
 
   // Check 3: Apple touch icon size
-  if (!checkAppleTouchIcon(path.join(iconsDir, 'apple-touch-icon.png'))) {
+  if (!checkAppleTouchIcon(path.join(iconsDir, 'apple-touch-icon.v2.png'))) {
     allPass = false;
   }
 
