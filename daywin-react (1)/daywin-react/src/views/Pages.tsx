@@ -410,7 +410,7 @@ export function PageSettings() {
           }
         }}
       />
-      <ToggleRow icon="bell" title="Notifications" sub="In-app reminders for tasks and water while this page is open" on={S.settings.notif} onClick={() => A.tnotif()} />
+      <ToggleRow icon="bell" title="Notifications" sub="In-app reminders, plus browser notifications once you allow them" on={S.settings.notif} onClick={() => A.tnotif()} />
       <div className="lab">Goal</div>
       <LinkRow icon="coins" color="#0F9D58" title="Income Goal" sub={inr(S.goal.amount) + ' by ' + fdate(S.goal.deadline)} onClick={() => A.add({ v: 'incgoal' })} />
       <LinkRow icon="user" color="#1A73E8" title="Edit Profile" sub={S.profile.name || 'Add your details'} onClick={() => A.page({ v: 'profile' })} />

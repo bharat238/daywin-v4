@@ -3,6 +3,8 @@ import {
 } from './core';
 import { render, commit } from './store';
 import { toast } from './toast';
+import { enablePush, disablePush } from './notif/push';
+import { setRemindersEnabled, syncTaskDone } from './notif/reminders';
 
 type D = Record<string, any>;
 
@@ -36,10 +38,13 @@ export const A: Record<string, (d?: D) => void> = {
   tog(d) {
     if (d!.k > TK) return;
     const o = S.done[d!.k] || (S.done[d!.k] = {});
-    if (o[d!.id]) delete o[d!.id]; else o[d!.id] = 1;
+    const done = !o[d!.id];
+    if (done) o[d!.id] = 1; else delete o[d!.id];
     const st = dayStats(d!.k);
     commit();
-    if (st.n && st.pct === 100 && o[d!.id] && !/^s?w\d/.test(d!.id)) toast('Perfect day. Every task done.');
+    // `task_done` is what cancels an un-fired reminder server-side.
+    void syncTaskDone(d!.id, d!.k, done);
+    if (st.n && st.pct === 100 && done && !/^s?w\d/.test(d!.id)) toast('Perfect day. Every task done.');
   },
   topen(d) { ui.open = ui.open === d!.id ? '' : d!.id; render(); },
   focus(d) {
@@ -101,7 +106,20 @@ export const A: Record<string, (d?: D) => void> = {
     if (!S.settings.dynIcon) { const l = document.querySelector('link[rel="icon"]'); if (l) l.setAttribute('href', './favicon-48.v4.png'); }
     commit(S.settings.dynIcon ? 'Dynamic icon on' : 'Dynamic icon off');
   },
-  tnotif() { S.settings.notif = !S.settings.notif; commit(S.settings.notif ? 'Reminders on' : 'Reminders off'); },
+  tnotif() {
+    S.settings.notif = !S.settings.notif;
+    if (S.settings.notif) {
+      // Turning reminders on also asks the browser for permission, registers Web Push and
+      // initialises the server-side notification preferences plus today's reminders.
+      commit('Reminders on');
+      void enablePush().then((r) => { if (!r.ok && r.reason) toast(r.reason); });
+      void setRemindersEnabled(true);
+    } else {
+      commit('Reminders off');
+      void disablePush();
+      void setRemindersEnabled(false);
+    }
+  },
   tdark() { S.settings.theme = S.settings.theme === 'dark' ? 'light' : 'dark'; applyTheme(); commit(); },
   faq(d) { ui.faq = ui.faq === Number(d!.v) ? -1 : Number(d!.v); render(); },
   rate(d) { ui.fbRate = Number(d!.v); render(); },

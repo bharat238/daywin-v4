@@ -10,6 +10,8 @@ import { Ic } from './components/ui';
 import Layer from './components/Sheet';
 import InstallPrompt from './components/InstallPrompt';
 import { pwaManager } from './lib/pwa';
+import { syncPushSubscription } from './lib/notif/push';
+import { syncReminders, reminderTick } from './lib/notif/reminders';
 import { Landing, Login, Wizard } from './views/Onboarding';
 import Today from './views/Today';
 import Stats from './views/Stats';
@@ -99,8 +101,11 @@ export default function App() {
     });
     const onResize = () => { navInit.current = false; placeBub(ui.page ? 'more' : ui.tab); };
     window.addEventListener('resize', onResize);
-    const t1 = setInterval(timerTick, 500), t2 = setInterval(remind, 20000);
+    const t1 = setInterval(timerTick, 500), t2 = setInterval(() => { remind(); reminderTick(); }, 20000);
     const offPwa = pwaManager.init();
+    // Reminders already on: re-save the push subscription and plan today's reminders so a run
+    // that never wrote them catches up. Neither call prompts for permission.
+    if (S.settings.notif) { void syncPushSubscription(); void syncReminders(); }
     return () => {
       offPop();
       offSwipe();

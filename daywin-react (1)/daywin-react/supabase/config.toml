@@ -412,3 +412,13 @@ enabled = true
 # declarative_schema_path = "./database"
 # JSON string passed through to pg-delta SQL formatting.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":80,\"commaStyle\":\"trailing\"}"
+
+[functions.send-due]
+enabled = true
+# The caller is pg_cron, which sends the service role key as a Bearer token (see
+# supabase/optional/notifications_cron.sql). The function checks that token itself, in
+# constant time, so the gateway does not need to verify a JWT -- and must not: a signed-in
+# user's anonymous JWT is a valid project JWT and would pass the gateway check.
+verify_jwt = false
+import_map = "./functions/send-due/deno.json"
+entrypoint = "./functions/send-due/index.ts"
