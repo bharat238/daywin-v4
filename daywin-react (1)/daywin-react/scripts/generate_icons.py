@@ -90,6 +90,7 @@ def main():
         f"icons/icon-maskable-512.{v}.png": opaque(compose(art, 512, RING_MASKABLE, WHITE)),
         f"icons/apple-touch-icon.{v}.png": opaque(compose(art, 180, RING_APPLE, WHITE)),
         "favicon.png": compose(art, 64, RING_FAVICON),
+        f"favicon-48.{v}.png": compose(art, 48, RING_FAVICON),   # the <link rel="icon"> in index.html (versioned = cache-proof)
     }
     # remove older versioned icon files so nothing stale ships
     for f in os.listdir(icons):
