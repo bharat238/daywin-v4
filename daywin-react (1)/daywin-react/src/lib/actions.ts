@@ -98,7 +98,7 @@ export const A: Record<string, (d?: D) => void> = {
   certdel(d) { S.profile.certs.splice(Number(d!.v), 1); commit(); },
   ticon() {
     S.settings.dynIcon = !S.settings.dynIcon;
-    if (!S.settings.dynIcon) { const l = document.querySelector('link[rel="icon"]'); if (l) l.setAttribute('href', './favicon.svg'); }
+    if (!S.settings.dynIcon) { const l = document.querySelector('link[rel="icon"]'); if (l) l.setAttribute('href', './favicon-48.v3.png'); }
     commit(S.settings.dynIcon ? 'Dynamic icon on' : 'Dynamic icon off');
   },
   tnotif() { S.settings.notif = !S.settings.notif; commit(S.settings.notif ? 'Reminders on' : 'Reminders off'); },
