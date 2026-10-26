@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { S, ui, remind, applyTheme, pad } from './lib/core';
-import { subscribe, getVersion } from './lib/store';
+import { S, ui, remind, applyTheme, pad, parse, TK } from './lib/core';
+import { subscribe, getVersion, render } from './lib/store';
 import { toastState } from './lib/toast';
 import { A, timerTick } from './lib/actions';
 import { syncHist, installPopstate, installSwipe, swipeFlags, navHook, TABS } from './lib/nav';
@@ -32,6 +32,30 @@ const PAGES: Record<string, () => JSX.Element> = {
 export function TabView({ tab }: { tab: string }) {
   const V = VIEWS[tab];
   return <V />;
+}
+
+/**
+ * A tapped notification arrives as `./?open=task:<id>&d=<date>` (see tapUrl in
+ * supabase/functions/send-due). Read it once while the app starts, expand that task on the Today
+ * tab, then drop the parameters so a reload, a back navigation or the service worker re-focusing
+ * this window cannot replay the jump. Anything that is not a well-formed `task:<id>` is ignored.
+ */
+function openFromLink() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('open') && !params.has('d')) return;
+  const match = /^task:(.+)$/.exec(params.get('open') || '');
+  const date = params.get('d') || '';
+  params.delete('open');
+  params.delete('d');
+  const rest = params.toString();
+  try {
+    history.replaceState(history.state, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash);
+  } catch { /* history unavailable: the link is simply consumed for this load only */ }
+  if (!match) return;
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(parse(date).getTime());
+  A.openday({ v: valid ? date : TK });
+  ui.open = match[1];
+  render();
 }
 
 function Body() {
@@ -103,6 +127,8 @@ export default function App() {
     window.addEventListener('resize', onResize);
     const t1 = setInterval(timerTick, 500), t2 = setInterval(() => { remind(); reminderTick(); }, 20000);
     const offPwa = pwaManager.init();
+    // A notification tap lands here as ./?open=task:<id>&d=<date>; honour it once.
+    openFromLink();
     // Reminders already on: re-save the push subscription and plan today's reminders so a run
     // that never wrote them catches up. Neither call prompts for permission.
     if (S.settings.notif) { void syncPushSubscription(); void syncReminders(); }

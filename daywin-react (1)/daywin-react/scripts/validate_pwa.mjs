@@ -246,6 +246,44 @@ function ringWidth(img) {
   return maxX < 0 ? 0 : (maxX - minX + 1) / w;
 }
 
+/**
+ * Android status-bar badge (public/icons/badge-96.v1.png): 96x96, RGBA, every pixel either
+ * pure white or transparent, and at least 8% of the canvas opaque so it is actually visible.
+ * Android tints the badge by alpha, so the RGB channels must carry no colour at all.
+ */
+function checkBadge(iconsDir) {
+  const file = path.join(iconsDir, 'badge-96.v1.png');
+  if (!fs.existsSync(file)) {
+    console.error(`FAIL: missing badge icon ${file}`);
+    return false;
+  }
+  const img = decodePng(fs.readFileSync(file));
+  if (img.w !== 96 || img.h !== 96) {
+    console.error(`FAIL: badge-96.v1.png is ${img.w}x${img.h}, expected 96x96`);
+    return false;
+  }
+  if (img.bpp !== 4) {
+    console.error('FAIL: badge-96.v1.png must be RGBA (colour type 6) so Android can use its alpha');
+    return false;
+  }
+  let opaque = 0, coloured = 0;
+  for (let i = 0; i < img.px.length; i += 4) {
+    if (img.px[i + 3] > 0 && (img.px[i] !== 255 || img.px[i + 1] !== 255 || img.px[i + 2] !== 255)) coloured++;
+    if (img.px[i + 3] > 200) opaque++;
+  }
+  if (coloured > 0) {
+    console.error(`FAIL: badge-96.v1.png has ${coloured} non-white pixel(s); it must be white or transparent only`);
+    return false;
+  }
+  const ratio = opaque / (img.w * img.h);
+  if (ratio < 0.08) {
+    console.error(`FAIL: badge-96.v1.png is only ${(ratio * 100).toFixed(1)}% opaque, needs at least 8%`);
+    return false;
+  }
+  console.log(`PASS: badge-96.v1.png 96x96, white alpha only, ${(ratio * 100).toFixed(1)}% opaque`);
+  return true;
+}
+
 function checkRingAndAlpha(iconsDir) {
   const rules = [
     ['icon-192.v3.png', 0.60, 0.72, false],
@@ -319,6 +357,11 @@ function main() {
 
   // Check 5: real ring size + opacity measured from pixels
   if (!checkRingAndAlpha(iconsDir)) {
+    allPass = false;
+  }
+
+  // Check 6: Android status-bar badge shape
+  if (!checkBadge(iconsDir)) {
     allPass = false;
   }
 

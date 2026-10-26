@@ -7,12 +7,23 @@ import {
 import { A } from '../lib/actions';
 import { render } from '../lib/store';
 import { submitSkill, submitCert, submitFeedback } from '../lib/forms';
-import { pwaManager } from '../lib/pwa';
+import { pwaManager, isStandalone } from '../lib/pwa';
 import { toast } from '../lib/toast';
 import { Ic, Badge, PageHead, Sec, Seg, Empty, ToggleRow, LinkRow } from '../components/ui';
 import { Logo } from '../components/graphics';
 
 const ncolor = (c?: string) => 'var(--n-' + (c || 'default') + ')';
+
+/**
+ * Chrome on Android (not Samsung Internet, Edge or Opera) shows the Chrome icon and site name on
+ * a notification that comes from a browser tab. Installing DayWin gives it the DayWin badge and
+ * name instead, so tell the user only where that actually applies.
+ */
+function chromeOnAndroid(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent;
+  return /Android/i.test(ua) && /Chrome\/\d/i.test(ua) && !/EdgA|OPR|SamsungBrowser|Firefox/i.test(ua);
+}
 
 /* ---------- NOTES ---------- */
 function NotesList() {
@@ -411,6 +422,7 @@ export function PageSettings() {
         }}
       />
       <ToggleRow icon="bell" title="Notifications" sub="In-app reminders, plus browser notifications once you allow them" on={S.settings.notif} onClick={() => A.tnotif()} />
+      {!isStandalone() && chromeOnAndroid() && <p className="sub" style={{ margin: '6px 0 0 2px' }}>Install DayWin to your home screen for DayWin-branded notifications.</p>}
       <div className="lab">Goal</div>
       <LinkRow icon="coins" color="#0F9D58" title="Income Goal" sub={inr(S.goal.amount) + ' by ' + fdate(S.goal.deadline)} onClick={() => A.add({ v: 'incgoal' })} />
       <LinkRow icon="user" color="#1A73E8" title="Edit Profile" sub={S.profile.name || 'Add your details'} onClick={() => A.page({ v: 'profile' })} />

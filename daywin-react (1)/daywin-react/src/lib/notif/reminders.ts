@@ -19,6 +19,22 @@ let plannedInputs = '';   // signature of the plan that was written (detects add
 let retryAt = 0;          // back-off so a failing call is not retried every tick
 let running = false;
 
+/**
+ * Part of the plan signature. Bump it whenever the notification copy below changes, so a running
+ * app treats today's plan as changed and re-upserts its rows once with the new wording.
+ */
+const COPY_VERSION = 'n1';
+
+/**
+ * A notification title is shown on a single line and a body on about two. Task labels are user
+ * data, so trim anything longer to the limit instead of letting the lock screen cut it anywhere.
+ */
+function clip(text: string, max: number): string {
+  const value = String(text == null ? '' : text).trim();
+  if (value.length <= max) return value;
+  return value.slice(0, max - 1).replace(/\s+\S*$/, '').trim() + '\u2026';
+}
+
 /* ---------- time helpers ---------- */
 
 /** Minutes since midnight for 'HH:MM', or -1 when unparseable. */
@@ -56,6 +72,9 @@ function localTz(): string {
  *   task_due / task_lead -> a task from `tasksFor(TK)` (custom schedule and extras included)
  *   water                -> a glass from `waterFor(TK)`
  *   nudge                -> one per `notif_prefs.nudge_times` entry, only while tasks are pending
+ * The copy is built here too, because the app already owns the schedule: the title names the task
+ * and the body carries the time ("Now, 6:00 PM · Health · 30m") or the glass count. A `cat`/`dur`
+ * segment that is empty is dropped rather than printed as "undefined".
  * `streak_risk` is deliberately NOT produced here: `notif_prefs.streak_risk` / `streak_time` sit in
  * the daily/weekly/monthly cadence block and `public.due_digests()` already emits a `streak_risk`
  * digest at `streak_time`, so producing a reminder at the same minute would notify twice.
@@ -88,6 +107,10 @@ function planFor(userId: string, prefs: Row, dateKey: string, covered?: Set<stri
   const tasks = tasksFor(dateKey);
   const pending = tasks.filter((t: any) => !isDone(t.id, dateKey));
   const left = pending.length + ' task' + (pending.length === 1 ? '' : 's') + ' left today.';
+  // The first task still ahead of us, for the nudge body. `pending` keeps the schedule order.
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const next = pending.filter((t: any) => tmin(t.time) !== 9999 && tmin(t.time) > nowMin)[0];
+  const nudgeNext = next ? ' Next: ' + next.label + ' at ' + next.time : '';
 
   if (prefs.task_due) {
     const lead = Number(prefs.lead_minutes) || 0;
@@ -95,24 +118,25 @@ function planFor(userId: string, prefs: Row, dateKey: string, covered?: Set<stri
       if (tmin(t.time) === 9999) return;
       const time = to24(t.time);
       const meta = [t.cat, t.dur].filter(Boolean).join(' · ');
-      add(t.id, 'task_due', time, t.label, meta || 'Open today\u2019s plan', t.cat);
+      add(t.id, 'task_due', time, clip(t.label, 40), clip(['Now, ' + t.time, meta].filter(Boolean).join(' · '), 90), t.cat);
       if (lead > 0) {
         const m = minutes(time) - lead;
-        if (m >= 0) add(t.id, 'task_lead', hhmm(m), 'Starts in ' + lead + ' min: ' + t.label, t.time + (t.cat ? ' · ' + t.cat : ''), t.cat);
+        if (m >= 0) add(t.id, 'task_lead', hhmm(m), clip('In ' + lead + ' min: ' + t.label, 40), clip([t.time, meta].filter(Boolean).join(' · '), 90), t.cat);
       }
     });
   }
 
   if (prefs.water) {
-    waterFor(dateKey).forEach((w: any) => {
+    const glasses = waterFor(dateKey);
+    glasses.forEach((w: any, i: number) => {
       if (tmin(w.time) === 9999) return;
-      add(w.id, 'water', to24(w.time), w.label, 'Time to drink water.', w.cat || 'Water');
+      add(w.id, 'water', to24(w.time), 'Drink water', clip('Glass ' + (i + 1) + ' of ' + glasses.length + ' · ' + w.time, 90), w.cat || 'Water');
     });
   }
 
   if (prefs.pending_nudge && pending.length) {
     const times = Array.isArray(prefs.nudge_times) ? prefs.nudge_times : [];
-    times.forEach((t: string) => add('nudge-' + t, 'nudge', t, 'Still on track?', left, null));
+    times.forEach((t: string) => add('nudge-' + t, 'nudge', t, 'Still on track?', clip(left + nudgeNext, 90), null));
   }
 
   return rows;
@@ -121,13 +145,14 @@ function planFor(userId: string, prefs: Row, dateKey: string, covered?: Set<stri
 /* ---------- writes ---------- */
 
 /**
- * Signature of everything a plan is built from: id + time for each task and each glass. Comparing
- * it on the app's 20-second tick is what lets a task added, retimed or deleted mid-day re-plan,
- * without a network round trip in the common case.
+ * Signature of everything a plan is built from: the copy version, plus id + time for each task and
+ * each glass. Comparing it on the app's 20-second tick is what lets a task added, retimed or
+ * deleted mid-day re-plan, without a network round trip in the common case. `COPY_VERSION` makes a
+ * copy change re-plan once as well.
  */
 function planInputs(dateKey: string): string {
   const one = (x: any) => x.id + '@' + x.time;
-  return tasksFor(dateKey).map(one).concat(waterFor(dateKey).map(one)).join('|');
+  return COPY_VERSION + '|' + tasksFor(dateKey).map(one).concat(waterFor(dateKey).map(one)).join('|');
 }
 
 /**

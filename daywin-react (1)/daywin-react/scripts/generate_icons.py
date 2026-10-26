@@ -19,9 +19,11 @@ RING_MASKABLE = 0.58   # Android home screen. Full-bleed white, inside the 80% s
 RING_ANY = 0.66        # purpose "any" + in-app logo, on a rounded white tile
 RING_APPLE = 0.66      # iOS home screen, opaque
 RING_FAVICON = 0.80    # browser tab: rings on a white rounded-square tile (NOT a bare disc)
+RING_BADGE = 0.72      # Android status-bar badge: white silhouette, alpha only
 TILE_RADIUS = 0.22     # rounded tile radius for "any"
 ICON_VERSION = "v3"    # bump on EVERY art change so no cache can keep old files
 FAVICON_VERSION = "v4" # favicon file name version (browsers cache favicons for days)
+BADGE_VERSION = "v1"   # status-bar badge file name version (notifications cache it too)
 # ---------------------------------------------------------------------------
 
 WHITE = (255, 255, 255)
@@ -75,6 +77,26 @@ def opaque(im):
     return out
 
 
+def badge(art, size, ring):
+    """White, alpha-only silhouette of the ring artwork for the Android status bar.
+
+    Android ignores the RGB channels and tints the badge with its alpha channel, so the
+    shape has to live in alpha and the colour has to be pure white. Saved as RGBA
+    (colour type 6) because scripts/validate_pwa.mjs only decodes colour types 2 and 6.
+    """
+    import numpy as np
+    a = np.array(art).astype(int)
+    ink = ((255 - a[..., :3]).sum(-1) > 60) & (a[..., 3] > 20)
+    shape = Image.fromarray((ink * 255).astype("uint8"), "L")
+    s = size * 4  # supersample
+    canvas = Image.new("L", (s, s), 0)
+    d = int(s * ring)
+    canvas.paste(shape.resize((d, d), Image.Resampling.LANCZOS), ((s - d) // 2, (s - d) // 2))
+    out = Image.new("RGBA", (size, size), WHITE + (0,))
+    out.putalpha(canvas.resize((size, size), Image.Resampling.LANCZOS))
+    return out
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     public = os.path.join(here, "..", "public")
@@ -92,10 +114,11 @@ def main():
         f"icons/apple-touch-icon.{v}.png": opaque(compose(art, 180, RING_APPLE, WHITE)),
         "favicon.png": compose(art, 64, RING_FAVICON, WHITE, TILE_RADIUS),
         f"favicon-48.{FAVICON_VERSION}.png": compose(art, 48, RING_FAVICON, WHITE, TILE_RADIUS),   # the <link rel="icon"> in index.html (versioned = cache-proof)
+        f"icons/badge-96.{BADGE_VERSION}.png": badge(art, 96, RING_BADGE),   # Android status-bar badge (white, alpha only)
     }
-    # remove older versioned icon files so nothing stale ships
+    # remove older versioned icon files so nothing stale ships (the badge has its own version)
     for f in os.listdir(icons):
-        if f.endswith(".png") and f".{v}." not in f:
+        if f.endswith(".png") and f".{v}." not in f and f".{BADGE_VERSION}." not in f:
             os.remove(os.path.join(icons, f))
             print("removed stale", f)
     for f in os.listdir(public):
