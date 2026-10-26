@@ -838,3 +838,60 @@ button:active:not(:disabled){transform:scale(.95)}
   }
 }
 
+/* ===== in-app reminder card (phase N2) ===== */
+/* Slides down over the top safe area. The host is the animated layer (pointer-events:none) and the
+   card is the only thing that takes taps, so the rest of the app stays usable underneath. */
+.nc-host{position:absolute;left:0;right:0;top:0;z-index:55;display:flex;justify-content:center;
+  padding:max(env(safe-area-inset-top,0px),8px) 12px 0;pointer-events:none;
+  animation:ncIn .38s cubic-bezier(.2,1.35,.4,1) both}
+.nc-card{position:relative;width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);
+  border-radius:24px;padding:14px 14px 14px 18px;overflow:hidden;pointer-events:auto;touch-action:none;
+  box-shadow:0 18px 40px -18px rgba(30,20,70,.45)}
+.nc-bar{position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:0 3px 3px 0}
+.nc-row{display:flex;align-items:center;gap:12px;min-width:0}
+.nc-tile{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;flex:none;
+  animation:ncPop .3s cubic-bezier(.2,1.6,.4,1) .08s both}
+.nc-main{flex:1;min-width:0}
+.nc-title{font:700 16px var(--display);overflow-wrap:anywhere}
+.nc-meta{font:500 13px var(--body);color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+.nc-side{flex:none;display:grid;place-items:center}
+.nc-ring{transform:rotate(-90deg)}
+.nc-ring-bg{fill:none;stroke:var(--line);stroke-width:2.5}
+.nc-ring-fg{fill:none;stroke-width:2.5;stroke-linecap:round;transition:stroke-dashoffset .09s linear}
+.nc-acts{display:flex;gap:8px;margin-top:12px}
+.nc-acts button{flex:1;min-width:0;white-space:nowrap}
+.nc-done{display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 12px;border-radius:14px;
+  color:#fff;font:700 14px var(--display)}
+.nc-snz{padding:10px 8px;border-radius:14px;border:1.5px solid var(--line);color:var(--ink);background:transparent;
+  font:600 13px var(--body)}
+.nc-snz:active{background:var(--chip)}
+.nc-x{position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+  color:var(--muted);background:transparent}
+.nc-x:active{background:var(--chip)}
+.nc-check{animation:ncDraw .28s ease-out both}
+.nc-confs{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.nc-confs i{position:absolute;top:50%;left:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;
+  background:var(--nc,#6366F1);opacity:0;animation:ncConf .9s ease-out both;animation-delay:calc(var(--i) * 14ms)}
+.nc-confs i:nth-child(3n){background:var(--sun)}
+.nc-confs i:nth-child(3n+1){background:var(--lilac)}
+.nc-out{animation:ncOut .22s ease-in both}
+@keyframes ncIn{from{opacity:0;transform:translateY(-120%)}to{opacity:1;transform:translateY(0)}}
+@keyframes ncOut{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-60%)}}
+@keyframes ncPop{from{transform:scale(.8);opacity:.6}to{transform:scale(1);opacity:1}}
+@keyframes ncDraw{from{stroke-dasharray:26;stroke-dashoffset:26}to{stroke-dashoffset:0}}
+@keyframes ncConf{
+  0%{opacity:0;transform:rotate(calc(var(--i) * 25.7deg)) translateY(-8px) scale(.6)}
+  25%{opacity:1}
+  100%{opacity:0;transform:rotate(calc(var(--i) * 25.7deg)) translateY(-52px) scale(1)}
+}
+/* No spring, no pop: a plain 120 ms fade in and out. The confetti is dropped entirely. */
+@media (prefers-reduced-motion:reduce){
+  .nc-host{animation-name:ncFadeIn!important;animation-duration:.12s!important;animation-timing-function:linear!important}
+  .nc-host.nc-out{animation-name:ncFadeOut!important;animation-duration:.12s!important}
+  .nc-tile,.nc-check,.nc-confs i{animation:none!important}
+  .nc-confs{display:none}
+  .nc-ring-fg{transition:none!important}
+}
+@keyframes ncFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes ncFadeOut{from{opacity:1}to{opacity:0}}
+

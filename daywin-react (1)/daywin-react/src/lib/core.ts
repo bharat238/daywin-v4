@@ -1,5 +1,6 @@
 import rawData from '../data.json';
 import { toast } from './toast';
+import { showReminderCard, setPendingCheck } from './notifcard';
 import { appIconSvg } from './appicon';
 import { CHARS } from './characters';
 
@@ -230,11 +231,22 @@ export function moneyStats(){
 
 /* ---------- reminders + dynamic icon ---------- */
 export var lastRem='';
+
+/**
+ * Show the in-app reminder card, falling back to the old toast if the card module ever fails.
+ * The card is what the user sees while DayWin is open: the service worker suppresses the system
+ * notification for a focused window, so this and the push never both appear.
+ */
+function showCard(c:any){
+ try{showReminderCard(c);}
+ catch(e){toast(c.kind==='water'?'Time to drink water':'Now: '+c.title);}
+}
+
 export function remind(){
  if(!S.settings.notif||ui.stage!=='app')return;
  var now=new Date(),m=now.getHours()*60+now.getMinutes(),ts=tasksFor(TK),i;
- for(i=0;i<ts.length;i++){var t=ts[i];if(tmin(t.time)===m&&!isDone(t.id,TK)&&lastRem!==t.id+m){lastRem=t.id+m;toast('Now: '+t.label);break;}}
- var w=waterFor(TK);for(i=0;i<w.length;i++){if(tmin(w[i].time)===m&&!isDone(w[i].id,TK)&&lastRem!==w[i].id+m){lastRem=w[i].id+m;toast('Time to drink water');break;}}
+ for(i=0;i<ts.length;i++){var t=ts[i];if(tmin(t.time)===m&&!isDone(t.id,TK)&&lastRem!==t.id+m){lastRem=t.id+m;showCard({id:t.id,kind:'task_due',title:t.label,meta:[t.time,t.cat,t.dur].filter(Boolean).join(' · '),cat:t.cat,icon:t.icon||'bell'});break;}}
+ var w=waterFor(TK);for(i=0;i<w.length;i++){if(tmin(w[i].time)===m&&!isDone(w[i].id,TK)&&lastRem!==w[i].id+m){lastRem=w[i].id+m;showCard({id:w[i].id,kind:'water',title:'Drink water',meta:[w[i].time,'Glass '+(i+1)].filter(Boolean).join(' · '),cat:'Water',icon:'droplets'});break;}}
 }
 var iconT=0;
 export function scheduleIcon(){clearTimeout(iconT);iconT=setTimeout(function(){
@@ -242,3 +254,7 @@ export function scheduleIcon(){clearTimeout(iconT);iconT=setTimeout(function(){
   var cp=todayCatPct(),vals=RING_ORDER.map(function(c){return {c:CC[c],p:cp[c]||0};});
   var tp=0,tn=0,ts=tasksFor(TK);ts.forEach(function(t){tn++;if(isDone(t.id,TK))tp++;});var svg=appIconSvg(64,vals,tn?Math.round(tp/tn*100):0);
   if(!l){l=document.createElement('link');l.rel='icon';document.head.appendChild(l);}l.href='data:image/svg+xml,'+encodeURIComponent(svg);}catch(e){}},400);}
+
+// A snoozed card asks before re-showing itself, so an item finished in the ten minutes between
+// is not announced again. core.ts owns the schedule, so the test belongs here.
+setPendingCheck(function(id){return !isDone(id,TK);});

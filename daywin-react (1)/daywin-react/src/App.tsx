@@ -9,6 +9,7 @@ import { syncHist, installPopstate, installSwipe, swipeFlags, navHook, TABS } fr
 import { Ic } from './components/ui';
 import Layer from './components/Sheet';
 import InstallPrompt from './components/InstallPrompt';
+import NotifCard from './components/NotifCard';
 import { pwaManager } from './lib/pwa';
 import { syncPushSubscription } from './lib/notif/push';
 import { syncReminders, reminderTick } from './lib/notif/reminders';
@@ -167,6 +168,7 @@ export default function App() {
       </nav>
       <Layer />
       <InstallPrompt />
+      <NotifCard />
       <div id="toast" className="toast" role="status" hidden={!toastState.visible}>{toastState.msg}</div>
     </div>
   );
