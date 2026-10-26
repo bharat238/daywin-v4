@@ -8,13 +8,16 @@
 //
 //  Payload contract, produced by supabase/functions/send-due/index.ts:
 //    {
-//      title: "Drink water",
-//      body:  "2 of 8 glasses",
-//      tag:   "water:w3",                       // "<kind>:<item_id>", replaces the previous one
+//      title: "Workout",
+//      body:  "Now, 6:00 PM · Health · 30m",
+//      tag:   "task_due:w3",                     // "<kind>:<item_id>", replaces the previous one
 //      icon:  "/icons/icon-192.v3.png",
-//      data:  { reminderId, kind, itemId, date, cat, url: "./" }
+//      ts:    1761511200000,                     // optional; the worker falls back to Date.now()
+//      data:  { reminderId, kind, itemId, date, cat,
+//               url: "./?open=task:<itemId>&d=<date>" }   // "./" for anything that is not a task
 //    }
-//  Keep this in sync with `payloadFor()` in that Edge Function.
+//  `badge`, `vibrate`, `lang` and `timestamp` below are display options added here, not sent by
+//  the function. Keep this in sync with `payloadFor()` in that Edge Function.
 // ============================================================================
 
 /** Resolve a payload path against the worker scope, so `/icons/x.png` also works on a subpath deploy. */
@@ -35,6 +38,12 @@ self.addEventListener('push', (event) => {
   var options = {
     body: payload.body || '',
     icon: scopeUrl(payload.icon || 'icons/icon-192.v3.png'),
+    // Android draws this monochrome, alpha-only PNG in the status bar. Without it the browser
+    // logo is shown instead of the DayWin mark.
+    badge: scopeUrl('icons/badge-96.v1.png'),
+    lang: 'en',
+    timestamp: payload.ts || Date.now(),
+    vibrate: [120, 60, 120],
     data: payload.data || {}
   };
   if (payload.tag) {
@@ -58,13 +67,23 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   var target = scopeUrl((event.notification.data && event.notification.data.url) || './');
+  // Only a task reminder carries the query the app reads on start-up.
+  var wantsTask = target.indexOf('open=') > -1;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
       // Reuse the window that is already running DayWin instead of opening a second one.
       for (var i = 0; i < clientList.length; i++) {
         var client = clientList[i];
-        if (client.url.indexOf(self.registration.scope) === 0 && 'focus' in client) return client.focus();
+        if (client.url.indexOf(self.registration.scope) !== 0 || !('focus' in client)) continue;
+        // The app reads `open` while it starts up, so a window that is already running has to be
+        // sent to the target URL to land on that task.
+        if (wantsTask && client.url !== target && client.navigate) {
+          return client.navigate(target).then(function (navigated) {
+            return (navigated || client).focus();
+          });
+        }
+        return client.focus();
       }
       return self.clients.openWindow(target);
     })
