@@ -422,3 +422,10 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/send-due/deno.json"
 entrypoint = "./functions/send-due/index.ts"
+
+[functions.reminder-action]
+enabled = true
+# Called by the service worker with a signed token; JWT verification is handled by
+# HMAC signature in the function itself.
+verify_jwt = false
+entrypoint = "./functions/reminder-action/index.ts"

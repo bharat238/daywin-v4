@@ -6,6 +6,7 @@ import { subscribe, getVersion, render } from './lib/store';
 import { toastState } from './lib/toast';
 import { A, timerTick } from './lib/actions';
 import { syncHist, installPopstate, installSwipe, swipeFlags, navHook, TABS } from './lib/nav';
+import { sb } from './lib/notif/supabase';
 import { Ic } from './components/ui';
 import Layer from './components/Sheet';
 import InstallPrompt from './components/InstallPrompt';
@@ -57,6 +58,61 @@ function openFromLink() {
   A.openday({ v: valid ? date : TK });
   ui.open = match[1];
   render();
+}
+
+/**
+ * Apply pending_actions from the server. Called on launch and when the tab becomes visible.
+ * Best effort, silent on failure, never prompts.
+ */
+async function applyPendingActions() {
+  if (!S.settings.notif) return;
+
+  try {
+    const { ensureUser } = await import('./lib/notif/supabase');
+    const userId = await ensureUser();
+
+    const { data, error } = await sb
+      .from('pending_actions')
+      .select('*')
+      .is('applied_at', null)
+      .eq('user_id', userId);
+
+    if (error || !data) return;
+
+    for (const action of data) {
+      if (action.action === 'done') {
+        // Skip if already done
+        const { data: existing } = await sb
+          .from('task_done')
+          .select('id')
+          .eq('user_id', action.user_id)
+          .eq('local_date', action.local_date)
+          .eq('item_id', action.item_id)
+          .single();
+
+        if (existing) {
+          // Mark as applied even if already done
+          await sb
+            .from('pending_actions')
+            .update({ applied_at: new Date().toISOString() })
+            .eq('id', action.id);
+          continue;
+        }
+
+        // Apply the action through the existing A.tog path
+        A.tog({ k: TK, id: action.item_id });
+
+        // Mark as applied
+        await sb
+          .from('pending_actions')
+          .update({ applied_at: new Date().toISOString() })
+          .eq('id', action.id);
+      }
+    }
+  } catch (err) {
+    // Silent failure: don't prompt the user
+    console.error('Failed to apply pending actions:', err);
+  }
 }
 
 function Body() {
@@ -115,6 +171,14 @@ export default function App() {
 
   // history sync after each render
   useEffect(() => { syncHist(); });
+
+  // Apply pending_actions on launch and when tab becomes visible
+  useEffect(() => {
+    const apply = () => { void applyPendingActions(); };
+    apply();
+    document.addEventListener('visibilitychange', apply);
+    return () => document.removeEventListener('visibilitychange', apply);
+  }, []);
 
   useEffect(() => {
     navHook.setNav = placeBub;

@@ -38,6 +38,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 // deno-lint-ignore no-import-prefix
 import * as webpush from 'jsr:@negrel/webpush@0.5.0'
+// deno-lint-ignore no-import-prefix
+import { crypto } from 'npm:@std/crypto@1.0.3'
 
 const CLAIM_LIMIT = 200
 const SEND_CONCURRENCY = 10
@@ -88,6 +90,21 @@ function safelyEqual(a: string, b: string): boolean {
   let diff = 0
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
   return diff === 0
+}
+
+/** Generate HMAC-SHA256 signature for action tokens. */
+async function hmacSign(message: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  )
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message))
+  return Array.from(new Uint8Array(signature))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('')
 }
 
 /** `PushMessageError` keeps its message in `toString()`, so fall back to that when `message` is empty. */
@@ -160,7 +177,7 @@ function tapUrl(r: Reminder): string {
 }
 
 /** Payload the service worker reads in its `push` listener. */
-function payloadFor(r: Reminder): string {
+async function payloadFor(r: Reminder): Promise<string> {
   const baseUrl = (Deno.env.get('PUBLIC_APP_URL') ?? 'https://daywin.vercel.app').replace(/\/+$/, '')
 
   // Determine the card image key based on kind and category
@@ -173,7 +190,7 @@ function payloadFor(r: Reminder): string {
     imageKey = r.cat
   }
 
-  return JSON.stringify({
+  const payload: Record<string, unknown> = {
     title: r.title,
     body: r.body,
     tag: `${r.kind}:${r.item_id}`,
@@ -187,7 +204,30 @@ function payloadFor(r: Reminder): string {
       cat: r.cat,
       url: tapUrl(r),
     },
-  })
+  }
+
+  // Add action buttons for task_due, task_lead, and water if CARD_HMAC_SECRET is set
+  const cardHmacSecret = Deno.env.get('CARD_HMAC_SECRET')
+  if (cardHmacSecret && (r.kind === 'task_due' || r.kind === 'task_lead' || r.kind === 'water')) {
+    const exp = Math.floor(Date.now() / 1000) + 2 * 60 * 60 // 2 hours
+    const doneSig = await hmacSign(`${r.id}.done.${exp}`, cardHmacSecret)
+    const snoozeSig = await hmacSign(`${r.id}.snooze.${exp}`, cardHmacSecret)
+
+    payload.actions = [
+      { action: 'done', title: 'Done' },
+      { action: 'snooze', title: 'Snooze 10 min' },
+    ]
+    payload.data.act = {
+      url: `${Deno.env.get('SUPABASE_URL')}/functions/v1/reminder-action`,
+      exp,
+      doneSig,
+      snoozeSig,
+    }
+  } else if (!cardHmacSecret && (r.kind === 'task_due' || r.kind === 'task_lead' || r.kind === 'water')) {
+    console.warn('send-due: CARD_HMAC_SECRET not set, skipping action buttons')
+  }
+
+  return JSON.stringify(payload)
 }
 
 async function handler(req: Request): Promise<Response> {
@@ -321,7 +361,7 @@ async function handler(req: Request): Promise<Response> {
               endpoint: sub.endpoint,
               keys: { p256dh: sub.p256dh!, auth: sub.auth! },
             })
-            await subscriber.pushTextMessage(payloadFor(reminder), {
+            await subscriber.pushTextMessage(await payloadFor(reminder), {
               ttl: MESSAGE_TTL_SECONDS,
               urgency: webpush.Urgency.High,
             })
