@@ -64,7 +64,7 @@ function openFromLink() {
  * Best effort, silent on failure, never prompts.
  */
 async function applyPendingActions() {
-  if (!S.settings.notif) return;
+  if (!S.settings.notif || ui.stage !== 'app') return;
 
   try {
     const { sb, ensureUser } = await import('./lib/notif/supabase');
@@ -173,7 +173,7 @@ export default function App() {
 
   // Apply pending_actions on launch and when tab becomes visible
   useEffect(() => {
-    const apply = () => { void applyPendingActions(); };
+    const apply = () => { if (S.settings.notif) void applyPendingActions(); };
     apply();
     document.addEventListener('visibilitychange', apply);
     return () => document.removeEventListener('visibilitychange', apply);
