@@ -11,10 +11,13 @@
 //      title: "Workout",
 //      body:  "Now, 6:00 PM · Health · 30m",
 //      tag:   "task_due:w3",                     // "<kind>:<item_id>", replaces the previous one
-//      icon:  "/icons/icon-192.v3.png",
+//      icon:  "https://daywin.vercel.app/icons/notif-192.v1.png",
+//      image: "https://daywin.vercel.app/cards/Health.v1.png",  // category banner image
 //      ts:    1761511200000,                     // optional; the worker falls back to Date.now()
+//      actions: [{action:'done',title:'Done'}, {action:'snooze',title:'Snooze 10 min'}],  // optional
 //      data:  { reminderId, kind, itemId, date, cat,
-//               url: "./?open=task:<itemId>&d=<date>" }   // "./" for anything that is not a task
+//               url: "./?open=task:<itemId>&d=<date>",
+//               act: { url, exp, doneSig, snoozeSig } }  // action tokens (optional)
 //    }
 //  `badge`, `vibrate`, `lang` and `timestamp` below are display options added here, not sent by
 //  the function. Keep this in sync with `payloadFor()` in that Edge Function.
@@ -46,6 +49,12 @@ self.addEventListener('push', (event) => {
     vibrate: [120, 60, 120],
     data: payload.data || {}
   };
+  if (payload.image) {
+    options.image = scopeUrl(payload.image);
+  }
+  if (payload.actions) {
+    options.actions = payload.actions;
+  }
   if (payload.tag) {
     options.tag = payload.tag;
     options.renotify = true; // re-alert when a reminder is replaced instead of updating silently
@@ -66,26 +75,66 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  var target = scopeUrl((event.notification.data && event.notification.data.url) || './');
-  // Only a task reminder carries the query the app reads on start-up.
+  // Handle action buttons (Done / Snooze)
+  if (event.action === 'done' || event.action === 'snooze') {
+    var data = event.notification.data && event.notification.data.act;
+    if (!data || !data.url || !data.exp || !data.doneSig || !data.snoozeSig) {
+      // Malformed: fall back to opening the app
+      return event.waitUntil(focusOrOpenApp(event.notification.data));
+    }
+
+    var sig = event.action === 'done' ? data.doneSig : data.snoozeSig;
+    var body = JSON.stringify({
+      reminderId: event.notification.data.reminderId,
+      action: event.action,
+      exp: data.exp,
+      sig: sig
+    });
+
+    event.waitUntil(
+      fetch(data.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body,
+        keepalive: true
+      }).catch(function (err) {
+        // Network failure: show a follow-up notification
+        return self.registration.showNotification('DayWin', {
+          body: 'Could not save, open DayWin',
+          tag: 'action-error',
+          icon: scopeUrl('icons/icon-192.v3.png'),
+          badge: scopeUrl('icons/badge-96.v1.png'),
+          lang: 'en',
+          timestamp: Date.now(),
+          vibrate: [120, 60, 120]
+        });
+      })
+    );
+    return;
+  }
+
+  // Plain tap: open or focus the app
+  event.waitUntil(focusOrOpenApp(event.notification.data));
+});
+
+function focusOrOpenApp(data) {
+  var target = scopeUrl((data && data.url) || './');
   var wantsTask = target.indexOf('open=') > -1;
 
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
-      // Reuse the window that is already running DayWin instead of opening a second one.
-      for (var i = 0; i < clientList.length; i++) {
-        var client = clientList[i];
-        if (client.url.indexOf(self.registration.scope) !== 0 || !('focus' in client)) continue;
-        // The app reads `open` while it starts up, so a window that is already running has to be
-        // sent to the target URL to land on that task.
-        if (wantsTask && client.url !== target && client.navigate) {
-          return client.navigate(target).then(function (navigated) {
-            return (navigated || client).focus();
-          });
-        }
-        return client.focus();
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
+    // Reuse the window that is already running DayWin instead of opening a second one.
+    for (var i = 0; i < clientList.length; i++) {
+      var client = clientList[i];
+      if (client.url.indexOf(self.registration.scope) !== 0 || !('focus' in client)) continue;
+      // The app reads `open` while it starts up, so a window that is already running has to be
+      // sent to the target URL to land on that task.
+      if (wantsTask && client.url !== target && client.navigate) {
+        return client.navigate(target).then(function (navigated) {
+          return (navigated || client).focus();
+        });
       }
-      return self.clients.openWindow(target);
-    })
-  );
-});
+      return client.focus();
+    }
+    return self.clients.openWindow(target);
+  });
+}

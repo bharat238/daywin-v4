@@ -262,6 +262,27 @@ export async function setRemindersEnabled(on: boolean): Promise<void> {
   }
 }
 
+/**
+ * Push one reminder out by `minutes` after an in-app snooze. Best effort and addressed by the
+ * unique key the client itself planned on (`user_id, local_date, item_id, kind`). `sent_at` is
+ * cleared so `claim_due_reminders` (which fires on `coalesce(snoozed_to, fire_at)`) can pick the
+ * row up again at the new time. A failure here never blocks the card, which has already closed.
+ */
+export async function snoozeReminder(itemId: string, kind: string, minutes = 10): Promise<void> {
+  if (!S.settings.notif || !itemId || !kind) return;
+  try {
+    const { sb, ensureUser } = await import('./supabase');
+    const userId = await ensureUser();
+    const until = new Date(Date.now() + Math.max(1, minutes) * 60000).toISOString();
+    const { error } = await sb.from('reminders')
+      .update({ snoozed_to: until, sent_at: null })
+      .eq('user_id', userId).eq('local_date', dk(new Date())).eq('item_id', itemId).eq('kind', kind);
+    if (error) throw new Error(error.message);
+  } catch (e) {
+    console.warn('DayWin snooze not synced:', e);
+  }
+}
+
 /** Record or clear one completion so the server cancels (or restores) its reminder. */
 export async function syncTaskDone(itemId: string, dateKey: string, done: boolean): Promise<void> {
   if (!S.settings.notif || !itemId || !dateKey || dateKey > TK) return;

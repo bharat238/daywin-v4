@@ -9,6 +9,7 @@ import { syncHist, installPopstate, installSwipe, swipeFlags, navHook, TABS } fr
 import { Ic } from './components/ui';
 import Layer from './components/Sheet';
 import InstallPrompt from './components/InstallPrompt';
+import NotifCard from './components/NotifCard';
 import { pwaManager } from './lib/pwa';
 import { syncPushSubscription } from './lib/notif/push';
 import { syncReminders, reminderTick } from './lib/notif/reminders';
@@ -56,6 +57,61 @@ function openFromLink() {
   A.openday({ v: valid ? date : TK });
   ui.open = match[1];
   render();
+}
+
+/**
+ * Apply pending_actions from the server. Called on launch and when the tab becomes visible.
+ * Best effort, silent on failure, never prompts.
+ */
+async function applyPendingActions() {
+  if (!S.settings.notif || ui.stage !== 'app') return;
+
+  try {
+    const { sb, ensureUser } = await import('./lib/notif/supabase');
+    const userId = await ensureUser();
+
+    const { data, error } = await sb
+      .from('pending_actions')
+      .select('*')
+      .is('applied_at', null)
+      .eq('user_id', userId);
+
+    if (error || !data) return;
+
+    for (const action of data) {
+      if (action.action === 'done') {
+        // Skip if already done
+        const { data: existing } = await sb
+          .from('task_done')
+          .select('id')
+          .eq('user_id', action.user_id)
+          .eq('local_date', action.local_date)
+          .eq('item_id', action.item_id)
+          .single();
+
+        if (existing) {
+          // Mark as applied even if already done
+          await sb
+            .from('pending_actions')
+            .update({ applied_at: new Date().toISOString() })
+            .eq('id', action.id);
+          continue;
+        }
+
+        // Apply the action through the existing A.tog path
+        A.tog({ k: TK, id: action.item_id });
+
+        // Mark as applied
+        await sb
+          .from('pending_actions')
+          .update({ applied_at: new Date().toISOString() })
+          .eq('id', action.id);
+      }
+    }
+  } catch (err) {
+    // Silent failure: don't prompt the user
+    console.error('Failed to apply pending actions:', err);
+  }
 }
 
 function Body() {
@@ -115,6 +171,14 @@ export default function App() {
   // history sync after each render
   useEffect(() => { syncHist(); });
 
+  // Apply pending_actions on launch and when tab becomes visible
+  useEffect(() => {
+    const apply = () => { if (S.settings.notif) void applyPendingActions(); };
+    apply();
+    document.addEventListener('visibilitychange', apply);
+    return () => document.removeEventListener('visibilitychange', apply);
+  }, []);
+
   useEffect(() => {
     navHook.setNav = placeBub;
     const offPop = installPopstate();
@@ -167,6 +231,7 @@ export default function App() {
       </nav>
       <Layer />
       <InstallPrompt />
+      <NotifCard />
       <div id="toast" className="toast" role="status" hidden={!toastState.visible}>{toastState.msg}</div>
     </div>
   );

@@ -3,6 +3,7 @@ import {
 } from './core';
 import { render, commit } from './store';
 import { toast } from './toast';
+import { showReminderCard } from './notifcard';
 import { enablePush, disablePush } from './notif/push';
 import { setRemindersEnabled, syncTaskDone } from './notif/reminders';
 
@@ -44,7 +45,10 @@ export const A: Record<string, (d?: D) => void> = {
     commit();
     // `task_done` is what cancels an un-fired reminder server-side.
     void syncTaskDone(d!.id, d!.k, done);
-    if (st.n && st.pct === 100 && done && !/^s?w\d/.test(d!.id)) toast('Perfect day. Every task done.');
+    // The last task of the day gets the celebration card (confetti, no buttons) instead of a toast.
+    if (st.n && st.pct === 100 && done && !/^s?w\d/.test(d!.id)) {
+      showReminderCard({ id: 'perfect-' + d!.k, kind: 'celebrate', title: 'Perfect day', meta: 'Every task done', cat: 'Other', icon: 'trophy', celebrate: true });
+    }
   },
   topen(d) { ui.open = ui.open === d!.id ? '' : d!.id; render(); },
   focus(d) {

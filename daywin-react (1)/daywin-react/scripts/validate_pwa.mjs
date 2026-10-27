@@ -307,6 +307,83 @@ function checkRingAndAlpha(iconsDir) {
   return ok;
 }
 
+/**
+ * Check notification card images: 11 files, 720x360, under 60 KB each.
+ */
+function checkNotificationCards(distDir) {
+  const cardsDir = path.join(distDir, 'cards');
+  const keys = ['Health', 'Startup', 'Career', 'Education', 'Learning', 'Personal', 'Spiritual', 'Mental', 'Water', 'Other', 'Nudge'];
+  let ok = true;
+
+  for (const key of keys) {
+    const file = path.join(cardsDir, `${key}.v1.png`);
+    if (!fs.existsSync(file)) {
+      console.error(`FAIL: missing card ${file}`);
+      ok = false;
+      continue;
+    }
+
+    const buffer = fs.readFileSync(file);
+    const dimensions = getPngDimensions(buffer);
+    if (!dimensions) {
+      console.error(`FAIL: could not read PNG dimensions: ${file}`);
+      ok = false;
+      continue;
+    }
+
+    if (dimensions.width !== 720 || dimensions.height !== 360) {
+      console.error(`FAIL: ${file} is ${dimensions.width}x${dimensions.height}, expected 720x360`);
+      ok = false;
+      continue;
+    }
+
+    const sizeKB = buffer.length / 1024;
+    if (sizeKB >= 60) {
+      console.error(`FAIL: ${file} is ${sizeKB.toFixed(1)} KB, must be under 60 KB`);
+      ok = false;
+      continue;
+    }
+
+    console.log(`PASS: ${key}.v1.png 720x360 (${sizeKB.toFixed(1)} KB)`);
+  }
+
+  if (ok) console.log('OK: All 11 notification cards are present and valid');
+  return ok;
+}
+
+/**
+ * Check notification icon: 192x192, opaque (no transparency).
+ */
+function checkNotificationIcon(iconsDir) {
+  const file = path.join(iconsDir, 'notif-192.v1.png');
+  if (!fs.existsSync(file)) {
+    console.error(`FAIL: missing notification icon ${file}`);
+    return false;
+  }
+
+  const buffer = fs.readFileSync(file);
+  const dimensions = getPngDimensions(buffer);
+  if (!dimensions) {
+    console.error(`FAIL: could not read PNG dimensions: ${file}`);
+    return false;
+  }
+
+  if (dimensions.width !== 192 || dimensions.height !== 192) {
+    console.error(`FAIL: ${file} is ${dimensions.width}x${dimensions.height}, expected 192x192`);
+    return false;
+  }
+
+  // Check for transparency (should be fully opaque RGB)
+  const img = decodePng(buffer);
+  if (img.bpp !== 3) {
+    console.error(`FAIL: ${file} must be RGB (no alpha channel), has ${img.bpp} channels`);
+    return false;
+  }
+
+  console.log(`PASS: notif-192.v1.png 192x192 opaque RGB`);
+  return true;
+}
+
 function main() {
   const iconsDir = path.join(distDir, 'icons');
   const manifestPath = path.join(distDir, 'manifest.webmanifest');
@@ -362,6 +439,16 @@ function main() {
 
   // Check 6: Android status-bar badge shape
   if (!checkBadge(iconsDir)) {
+    allPass = false;
+  }
+
+  // Check 7: Notification card images
+  if (!checkNotificationCards(distDir)) {
+    allPass = false;
+  }
+
+  // Check 8: Notification icon
+  if (!checkNotificationIcon(iconsDir)) {
     allPass = false;
   }
 

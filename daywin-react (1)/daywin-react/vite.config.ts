@@ -49,6 +49,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
+        globIgnores: ['cards/**/*'], // Don't precache category card images, fetched on demand
         // `generateSW` only generates the caching worker, so the push/notificationclick
         // listeners live in public/push-sw.js and are attached to it here.
         importScripts: ['push-sw.js'],
