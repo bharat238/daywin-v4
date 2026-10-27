@@ -66,11 +66,14 @@ export function planForDate(
   const quietStartMin = minutes(quietStart);
   const quietEndMin = minutes(quietEnd);
 
-  // Build a map of existing fire_at times for re-fire detection
-  const existingMap = new Map<string, string>();
+  // Build a map of existing fire_at times (as Date objects) for re-fire detection
+  const existingMap = new Map<string, { fireAt: number; sentAt: string | null }>();
   if (existingRows) {
     for (const r of existingRows) {
-      existingMap.set(r.item_id + '\u0000' + r.kind, r.fire_at);
+      existingMap.set(r.item_id + '\u0000' + r.kind, {
+        fireAt: Date.parse(r.fire_at),
+        sentAt: r.sent_at,
+      });
     }
   }
 
@@ -137,22 +140,23 @@ export function planForDate(
 
     // Re-fire detection: if fire_at changed and is in future, clear sent_at/snoozed_to
     const key = itemId + '\u0000' + kind;
-    const existingFireAt = existingMap.get(key);
-    const newFireAt = finalAt.toISOString();
+    const existing = existingMap.get(key);
+    const newFireAtMs = finalAt.getTime();
 
     const row: Row = {
       user_id: userId,
       local_date: dateKey,
       item_id: itemId,
       kind: kind,
-      fire_at: newFireAt,
+      fire_at: finalAt.toISOString(),
       title: title,
       body: body,
       cat: cat || null,
     };
 
-    // Only clear sent_at/snoozed_to if the fire_at actually changed
-    if (existingFireAt && existingFireAt !== newFireAt) {
+    // Only clear sent_at/snoozed_to if the fire_at actually changed AND new time is in future
+    // AND the existing row was not already sent (or we're re-arming a changed time)
+    if (existing && existing.fireAt !== newFireAtMs && newFireAtMs > nowMs) {
       row.sent_at = null;
       row.snoozed_to = null;
     }
@@ -162,10 +166,8 @@ export function planForDate(
 
   const tasks = tasksFor(dateKey);
   const pending = tasks.filter((t: any) => !isDone(t.id, dateKey));
-  const left = pending.length + ' task' + (pending.length === 1 ? '' : 's') + ' left today.';
-  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
-  const next = pending.filter((t: any) => tmin(t.time) !== 9999 && tmin(t.time) > nowMin)[0];
-  const nudgeNext = next ? ' Next: ' + next.label + ' at ' + next.time : '';
+  // Static nudge body - server overrides with live counts
+  const nudgeBody = 'Open DayWin to see what is left today.';
 
   if (prefs.task_due) {
     const lead = Number(prefs.lead_minutes) || 0;
@@ -191,7 +193,7 @@ export function planForDate(
 
   if (prefs.pending_nudge && pending.length) {
     const times = Array.isArray(prefs.nudge_times) ? prefs.nudge_times : [];
-    times.forEach((t: string) => add('nudge-' + t, 'nudge', t, 'Still on track?', clip(left + nudgeNext, 90), null));
+    times.forEach((t: string) => add('nudge-' + t, 'nudge', t, 'Still on track?', nudgeBody, null));
   }
 
   return rows;
