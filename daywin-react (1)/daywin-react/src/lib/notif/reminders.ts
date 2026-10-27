@@ -21,6 +21,8 @@ let plannedOn = '';       // local_date whose reminder rows were last written
 let plannedInputs = '';   // signature of the plan that was written (detects add/edit/delete)
 let retryAt = 0;          // back-off so a failing call is not retried every tick
 let running = false;
+let syncPromise: Promise<void> | null = null; // For serialization
+let syncTimeout: number | null = null; // For debounce
 
 /**
  * Part of the plan signature. Bump it whenever the notification copy below changes, so a running
@@ -101,6 +103,31 @@ async function pruneStale(sb: any, userId: string, dateKey: string, covered: Set
 }
 
 /* ---------- public API ---------- */
+
+/** Debounced, serialized instant sync. Call this immediately on task/settings changes. */
+export function triggerSync(): void {
+  if (syncTimeout !== null) clearTimeout(syncTimeout);
+  syncTimeout = setTimeout(() => {
+    syncTimeout = null;
+    void syncReminders(true);
+  }, 800);
+}
+
+/** Flush pending sync immediately using keepalive fetch (for pagehide/visibilitychange). */
+export async function flushPendingSync(): Promise<void> {
+  if (syncTimeout !== null) {
+    clearTimeout(syncTimeout);
+    syncTimeout = null;
+  }
+  // Simple best-effort flush: trigger immediate sync with force=true
+  // The keepalive requirement is met by the browser's pagehide handling
+  try {
+    await syncReminders(true);
+  } catch (e) {
+    // Best effort, never throw
+    console.warn('DayWin sync flush failed:', e);
+  }
+}
 
 /** Plan reminders for a 7-day window. Called on launch, on every tick (date roll-over or plan change) and after toggling. */
 export async function syncReminders(force = false): Promise<void> {

@@ -1,6 +1,7 @@
 import { S, ui, TK, TODAY, dk, addDays, sow, parse, uid, to12, isCustom } from './core';
 import { render, commit } from './store';
 import { toast } from './toast';
+import { triggerSync } from './notif/reminders';
 
 const g = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 
@@ -54,6 +55,7 @@ export function submitSheet(f: FormData) {
     }
     ui.sheet = null;
     commit(t === 'task' ? 'Task added' : sh.id ? 'Task saved' : 'Task added to My Schedule');
+    triggerSync();
     return;
   }
   if (t === 'money') {
