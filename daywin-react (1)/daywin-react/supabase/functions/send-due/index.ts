@@ -44,6 +44,7 @@ const SEND_CONCURRENCY = 10
 const MESSAGE_TTL_SECONDS = 60 * 60
 const DEAD_ENDPOINT_STATUSES = new Set([404, 410])
 const DEFAULT_ICON = '/icons/icon-192.v3.png'
+const CATEGORY_KEYS = new Set(['Health', 'Startup', 'Career', 'Education', 'Learning', 'Personal', 'Spiritual', 'Mental', 'Water', 'Other'])
 // `npx web-push generate-vapid-keys` prints raw keys: a 65 byte uncompressed P-256 public point
 // and a 32 byte private scalar.
 const VAPID_PUBLIC_KEY_BYTES = 65
@@ -160,11 +161,24 @@ function tapUrl(r: Reminder): string {
 
 /** Payload the service worker reads in its `push` listener. */
 function payloadFor(r: Reminder): string {
+  const baseUrl = (Deno.env.get('PUBLIC_APP_URL') ?? 'https://daywin.vercel.app').replace(/\/+$/, '')
+
+  // Determine the card image key based on kind and category
+  let imageKey = 'Other'
+  if (r.kind === 'water') {
+    imageKey = 'Water'
+  } else if (r.kind === 'nudge') {
+    imageKey = 'Nudge'
+  } else if (r.cat && CATEGORY_KEYS.has(r.cat)) {
+    imageKey = r.cat
+  }
+
   return JSON.stringify({
     title: r.title,
     body: r.body,
     tag: `${r.kind}:${r.item_id}`,
-    icon: r.icon || DEFAULT_ICON,
+    icon: `${baseUrl}/icons/notif-192.v1.png`,
+    image: `${baseUrl}/cards/${imageKey}.v1.png`,
     data: {
       reminderId: r.id,
       kind: r.kind,

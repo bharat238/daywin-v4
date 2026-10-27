@@ -46,6 +46,9 @@ self.addEventListener('push', (event) => {
     vibrate: [120, 60, 120],
     data: payload.data || {}
   };
+  if (payload.image) {
+    options.image = scopeUrl(payload.image);
+  }
   if (payload.tag) {
     options.tag = payload.tag;
     options.renotify = true; // re-alert when a reminder is replaced instead of updating silently
