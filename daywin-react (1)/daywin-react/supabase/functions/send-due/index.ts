@@ -17,6 +17,8 @@
 //  Secrets, all server side and never shipped to the browser:
 //    SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY               - injected automatically
 //    VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT    - `supabase secrets set ...`
+//    CARD_HMAC_SECRET                                      - for action button tokens (optional)
+//    PUBLIC_APP_URL                                        - for absolute icon/image URLs (optional)
 //
 //  Web Push is handled by `@negrel/webpush` (JSR), which implements RFC 8291/8292 on Web Crypto
 //  and `fetch` alone, instead of the Node `web-push` package. The VAPID secrets stay in the
@@ -38,8 +40,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 // deno-lint-ignore no-import-prefix
 import * as webpush from 'jsr:@negrel/webpush@0.5.0'
-// deno-lint-ignore no-import-prefix
-import { crypto } from 'npm:@std/crypto@1.0.3'
 
 const CLAIM_LIMIT = 200
 const SEND_CONCURRENCY = 10
@@ -94,14 +94,14 @@ function safelyEqual(a: string, b: string): boolean {
 
 /** Generate HMAC-SHA256 signature for action tokens. */
 async function hmacSign(message: string, secret: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
+  const key = await globalThis.crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
   )
-  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message))
+  const signature = await globalThis.crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message))
   return Array.from(new Uint8Array(signature))
     .map(b => b.toString(16).padStart(2, '0'))
     .join('')

@@ -18,8 +18,6 @@
 
 // deno-lint-ignore no-import-prefix
 import { createClient } from 'npm:@supabase/supabase-js@2'
-// deno-lint-ignore no-import-prefix
-import { crypto } from 'npm:@std/crypto@1.0.3'
 
 const TOKEN_EXPIRY_SECONDS = 2 * 60 * 60 // 2 hours
 
@@ -43,14 +41,14 @@ function corsHeaders(origin: string): Headers {
 
 /** Constant-time HMAC-SHA256 compare. */
 async function hmacVerify(message: string, signature: string, secret: string): Promise<boolean> {
-  const key = await crypto.subtle.importKey(
+  const key = await globalThis.crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
   )
-  const expected = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message))
+  const expected = await globalThis.crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message))
   const expectedSig = Array.from(new Uint8Array(expected))
     .map(b => b.toString(16).padStart(2, '0'))
     .join('')
