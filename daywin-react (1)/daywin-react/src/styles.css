@@ -847,6 +847,7 @@ button:active:not(:disabled){transform:scale(.95)}
 .nc-card{position:relative;width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);
   border-radius:24px;padding:14px 14px 14px 18px;overflow:hidden;pointer-events:auto;touch-action:none;
   box-shadow:0 18px 40px -18px rgba(30,20,70,.45)}
+:root[data-theme="dark"] .nc-card{box-shadow:0 18px 40px -18px rgba(0,0,0,.6)}
 .nc-bar{position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:0 3px 3px 0}
 .nc-row{display:flex;align-items:center;gap:12px;min-width:0}
 .nc-tile{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;flex:none;
