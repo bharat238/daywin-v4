@@ -28,14 +28,22 @@ type ActionRequest = {
   sig: string
 }
 
-const json = (body: unknown, status: number) =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const json = (body: unknown, status: number, origin: string) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json',
+      'Access-Control-Allow-Origin': origin,
+      'Vary': 'Origin',
+    },
+  })
 
 function corsHeaders(origin: string): Headers {
   const headers = new Headers()
   headers.set('Access-Control-Allow-Origin', origin)
   headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS')
   headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  headers.set('Vary', 'Origin')
   return headers
 }
 
@@ -67,43 +75,43 @@ async function handler(req: Request): Promise<Response> {
   }
 
   if (req.method !== 'POST') {
-    return json({ error: 'method not allowed' }, 405)
+    return json({ error: 'method not allowed' }, 405, origin)
   }
 
   const projectUrl = Deno.env.get('SUPABASE_URL') ?? ''
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
   if (!projectUrl || !serviceRoleKey) {
     console.error('reminder-action: SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY missing')
-    return json({ error: 'server misconfigured' }, 500)
+    return json({ error: 'server misconfigured' }, 500, origin)
   }
 
   const cardHmacSecret = Deno.env.get('CARD_HMAC_SECRET')
   if (!cardHmacSecret) {
     console.error('reminder-action: CARD_HMAC_SECRET missing')
-    return json({ error: 'secret missing' }, 500)
+    return json({ error: 'secret missing' }, 500, origin)
   }
 
   let body: ActionRequest
   try {
     body = await req.json()
   } catch {
-    return json({ error: 'invalid json' }, 400)
+    return json({ error: 'invalid json' }, 400, origin)
   }
 
   const { reminderId, action, exp, sig } = body
   if (!reminderId || !action || !exp || !sig) {
-    return json({ error: 'missing fields' }, 400)
+    return json({ error: 'missing fields' }, 400, origin)
   }
 
   if (action !== 'done' && action !== 'snooze') {
-    return json({ error: 'invalid action' }, 400)
+    return json({ error: 'invalid action' }, 400, origin)
   }
 
   // Check expiry
   const now = Math.floor(Date.now() / 1000)
   if (exp < now) {
     console.warn('reminder-action: token expired')
-    return json({ error: 'token expired' }, 401)
+    return json({ error: 'token expired' }, 401, origin)
   }
 
   // Verify signature: HMAC-SHA256 of "reminderId.action.exp"
@@ -111,7 +119,7 @@ async function handler(req: Request): Promise<Response> {
   const valid = await hmacVerify(message, sig, cardHmacSecret)
   if (!valid) {
     console.warn('reminder-action: invalid signature')
-    return json({ error: 'invalid signature' }, 401)
+    return json({ error: 'invalid signature' }, 401, origin)
   }
 
   const sb = createClient(projectUrl, serviceRoleKey, {
@@ -127,7 +135,7 @@ async function handler(req: Request): Promise<Response> {
 
   if (lookupError || !reminder) {
     console.error('reminder-action: reminder not found', reminderId)
-    return json({ error: 'reminder not found' }, 404)
+    return json({ error: 'reminder not found' }, 404, origin)
   }
 
   try {
@@ -140,7 +148,7 @@ async function handler(req: Request): Promise<Response> {
       })
       if (doneError) {
         console.error('reminder-action: failed to insert task_done', doneError.message)
-        return json({ error: 'failed to mark done' }, 500)
+        return json({ error: 'failed to mark done' }, 500, origin)
       }
 
       // Insert into pending_actions so the app applies it on next open
@@ -163,14 +171,14 @@ async function handler(req: Request): Promise<Response> {
         .eq('id', reminderId)
       if (snoozeError) {
         console.error('reminder-action: failed to snooze', snoozeError.message)
-        return json({ error: 'failed to snooze' }, 500)
+        return json({ error: 'failed to snooze' }, 500, origin)
       }
     }
 
-    return json({ ok: true }, 200)
+    return json({ ok: true }, 200, origin)
   } catch (err) {
     console.error('reminder-action: unexpected error', err)
-    return json({ error: 'unexpected error' }, 500)
+    return json({ error: 'unexpected error' }, 500, origin)
   }
 }
 

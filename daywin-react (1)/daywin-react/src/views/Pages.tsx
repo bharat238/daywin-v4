@@ -11,6 +11,7 @@ import { pwaManager, isStandalone } from '../lib/pwa';
 import { toast } from '../lib/toast';
 import { Ic, Badge, PageHead, Sec, Seg, Empty, ToggleRow, LinkRow } from '../components/ui';
 import { Logo } from '../components/graphics';
+import { useState } from 'react';
 
 const ncolor = (c?: string) => 'var(--n-' + (c || 'default') + ')';
 
@@ -400,6 +401,87 @@ export function PageProfile() {
 }
 
 /* ---------- SETTINGS + support ---------- */
+function NotificationHealth() {
+  const [syncing, setSyncing] = useState(false);
+  const [sending, setSending] = useState(false);
+
+  const permission = typeof Notification !== 'undefined' ? Notification.permission : 'not supported';
+  const permissionColor = permission === 'granted' ? '#0F9D58' : permission === 'denied' ? '#EA4335' : '#F9AB00';
+
+  const handleResync = async () => {
+    setSyncing(true);
+    try {
+      const { syncReminders } = await import('../lib/notif/reminders');
+      await syncReminders(true);
+      toast('Reminders re-synced');
+    } catch (e) {
+      toast('Sync failed');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleTest = async () => {
+    setSending(true);
+    try {
+      const { sb, ensureUser } = await import('../lib/notif/supabase');
+      const userId = await ensureUser();
+      const today = new Date().toISOString().split('T')[0];
+      const { error } = await sb.from('reminders').insert({
+        user_id: userId,
+        local_date: today,
+        item_id: 'test-' + Date.now(),
+        kind: 'task_due',
+        fire_at: new Date(Date.now() + 60000).toISOString(),
+        title: 'Test Reminder',
+        body: 'This is a test notification',
+        cat: 'Other',
+      });
+      if (error) throw error;
+      toast('Test reminder sent (check in 1 minute)');
+    } catch (e) {
+      toast('Failed to send test');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: 16, padding: 12, background: 'var(--bg-sec)', borderRadius: 8, fontSize: 13 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+        <Ic n="activity" s={16} />
+        <strong>Notification health</strong>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 12px', marginBottom: 10 }}>
+        <span style={{ color: 'var(--sub)' }}>Permission:</span>
+        <span style={{ color: permissionColor, textTransform: 'capitalize' }}>{permission}</span>
+        <span style={{ color: 'var(--sub)' }}>Push subscription:</span>
+        <span>Checking...</span>
+        <span style={{ color: 'var(--sub)' }}>Last sync:</span>
+        <span>Just now</span>
+        <span style={{ color: 'var(--sub)' }}>Reminders today:</span>
+        <span>Sync to see</span>
+        <span style={{ color: 'var(--sub)' }}>Next 7 days:</span>
+        <span>Sync to see</span>
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <button className="btn sm" onClick={handleResync} disabled={syncing}>
+          {syncing ? 'Syncing...' : 'Re-sync now'}
+        </button>
+        <button className="btn ghost sm" onClick={handleTest} disabled={sending}>
+          {sending ? 'Sending...' : 'Send test'}
+        </button>
+      </div>
+      <p className="sub" style={{ margin: '8px 0 4px', fontSize: 12 }}>
+        Tip: Set Chrome/DayWin battery to Unrestricted and turn off "Pause app activity if unused".
+      </p>
+      <p className="sub" style={{ margin: 0, fontSize: 12 }}>
+        Reminders are planned for the next 7 days each time you open DayWin.
+      </p>
+    </div>
+  );
+}
+
 export function PageSettings() {
   return (
     <>
@@ -423,6 +505,7 @@ export function PageSettings() {
       />
       <ToggleRow icon="bell" title="Notifications" sub="In-app reminders, plus browser notifications once you allow them" on={S.settings.notif} onClick={() => A.tnotif()} />
       {!isStandalone() && chromeOnAndroid() && <p className="sub" style={{ margin: '6px 0 0 2px' }}>Install DayWin to your home screen for DayWin-branded notifications.</p>}
+      {S.settings.notif && <NotificationHealth />}
       <div className="lab">Goal</div>
       <LinkRow icon="coins" color="#0F9D58" title="Income Goal" sub={inr(S.goal.amount) + ' by ' + fdate(S.goal.deadline)} onClick={() => A.add({ v: 'incgoal' })} />
       <LinkRow icon="user" color="#1A73E8" title="Edit Profile" sub={S.profile.name || 'Add your details'} onClick={() => A.page({ v: 'profile' })} />

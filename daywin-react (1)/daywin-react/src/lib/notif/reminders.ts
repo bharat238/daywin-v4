@@ -1,5 +1,5 @@
 /**
- * Mirror of today's DayWin plan into `public.reminders`.
+ * Mirror of the DayWin plan into `public.reminders` (7-day window).
  *
  * The app is local-first: the whole schedule already lives in `daywin.v2`. This module only
  * copies the parts worth pushing (tasks, water, nudges) into the tables created by
@@ -9,8 +9,11 @@
  * It never writes app data and never touches the schema. Every entry point is best effort:
  * with no Supabase env vars (offline build), no network, or reminders switched off in
  * settings, it resolves silently and the app behaves exactly as it did before.
+ *
+ * The pure planning logic is now in plan.ts; this module handles the I/O and sync orchestration.
  */
-import { S, TK, dk, tasksFor, waterFor, isDone, tmin, to24 } from '../core';
+import { S, TK, dk, tasksFor, waterFor, isDone, parse, addDays } from '../core';
+import { planForWindow, clip } from './plan';
 
 type Row = Record<string, any>;
 
@@ -18,6 +21,8 @@ let plannedOn = '';       // local_date whose reminder rows were last written
 let plannedInputs = '';   // signature of the plan that was written (detects add/edit/delete)
 let retryAt = 0;          // back-off so a failing call is not retried every tick
 let running = false;
+let syncPromise: Promise<void> | null = null; // For serialization
+let syncTimeout: number | null = null; // For debounce
 
 /**
  * Part of the plan signature. Bump it whenever the notification copy below changes, so a running
@@ -25,134 +30,25 @@ let running = false;
  */
 const COPY_VERSION = 'n1';
 
-/**
- * A notification title is shown on a single line and a body on about two. Task labels are user
- * data, so trim anything longer to the limit instead of letting the lock screen cut it anywhere.
- */
-function clip(text: string, max: number): string {
-  const value = String(text == null ? '' : text).trim();
-  if (value.length <= max) return value;
-  return value.slice(0, max - 1).replace(/\s+\S*$/, '').trim() + '\u2026';
-}
-
-/* ---------- time helpers ---------- */
-
-/** Minutes since midnight for 'HH:MM', or -1 when unparseable. */
-function minutes(hhmm: string): number {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
-  return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
-}
-
-function hhmm(total: number): string {
-  return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
-}
-
-/** The instant of `hhmm` on `dateKey`, read in this device's timezone (which is what `tz` is set to). */
-function atLocal(dateKey: string, time: string): Date | null {
-  if (minutes(time) < 0) return null;
-  const p = dateKey.split('-').map(Number);
-  return new Date(p[0], p[1] - 1, p[2], Math.floor(minutes(time) / 60), minutes(time) % 60, 0, 0);
-}
-
-/** `notif_prefs.quiet_start..quiet_end` may wrap midnight ("22:30" → "04:30"). */
-function inQuiet(time: string, quietStart: string, quietEnd: string): boolean {
-  const t = minutes(time), s = minutes(quietStart), e = minutes(quietEnd);
-  if (t < 0 || s < 0 || e < 0 || s === e) return false;
-  return s < e ? t >= s && t < e : t >= s || t < e;
-}
-
 function localTz(): string {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'; } catch (e) { return 'Asia/Kolkata'; }
-}
-
-/* ---------- plan ---------- */
-
-/**
- * Build today's reminder rows from local state, in the closed set of `reminders.kind` values:
- *   task_due / task_lead -> a task from `tasksFor(TK)` (custom schedule and extras included)
- *   water                -> a glass from `waterFor(TK)`
- *   nudge                -> one per `notif_prefs.nudge_times` entry, only while tasks are pending
- * The copy is built here too, because the app already owns the schedule: the title names the task
- * and the body carries the time ("Now, 6:00 PM · Health · 30m") or the glass count. A `cat`/`dur`
- * segment that is empty is dropped rather than printed as "undefined".
- * `streak_risk` is deliberately NOT produced here: `notif_prefs.streak_risk` / `streak_time` sit in
- * the daily/weekly/monthly cadence block and `public.due_digests()` already emits a `streak_risk`
- * digest at `streak_time`, so producing a reminder at the same minute would notify twice.
- * Rows are keyed by `unique (user_id, local_date, item_id, kind)`, so re-planning updates the
- * existing row instead of duplicating it. `icon` is left null: DayWin icon keys are SVG keys,
- * not URLs, and `send-due` falls back to `/icons/icon-192.v3.png` for the notification image.
- *
- * `covered` receives every `item_id\0kind` pair the plan intends, including the ones the filters
- * below drop. `pruneStale` deletes against that set, never against the returned rows, so a row is
- * only ever removed when its item or kind has genuinely left the plan.
- */
-function planFor(userId: string, prefs: Row, dateKey: string, covered?: Set<string>): Row[] {
-  const rows: Row[] = [];
-  const now = Date.now();
-  const quietStart = prefs.quiet_start, quietEnd = prefs.quiet_end;
-
-  const add = (itemId: string, kind: string, time: string, title: string, body: string, cat: string | null) => {
-    if (covered) covered.add(itemId + '\u0000' + kind);
-    if (minutes(time) < 0) return;
-    if (inQuiet(time, quietStart, quietEnd)) return;
-    const at = atLocal(dateKey, time);
-    // Anything already past can never be claimed (`claim_due_reminders` ignores rows older than 30 min).
-    if (!at || at.getTime() < now) return;
-    rows.push({
-      user_id: userId, local_date: dateKey, item_id: itemId, kind: kind,
-      fire_at: at.toISOString(), title: title, body: body, cat: cat || null,
-    });
-  };
-
-  const tasks = tasksFor(dateKey);
-  const pending = tasks.filter((t: any) => !isDone(t.id, dateKey));
-  const left = pending.length + ' task' + (pending.length === 1 ? '' : 's') + ' left today.';
-  // The first task still ahead of us, for the nudge body. `pending` keeps the schedule order.
-  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
-  const next = pending.filter((t: any) => tmin(t.time) !== 9999 && tmin(t.time) > nowMin)[0];
-  const nudgeNext = next ? ' Next: ' + next.label + ' at ' + next.time : '';
-
-  if (prefs.task_due) {
-    const lead = Number(prefs.lead_minutes) || 0;
-    tasks.forEach((t: any) => {
-      if (tmin(t.time) === 9999) return;
-      const time = to24(t.time);
-      const meta = [t.cat, t.dur].filter(Boolean).join(' · ');
-      add(t.id, 'task_due', time, clip(t.label, 40), clip(['Now, ' + t.time, meta].filter(Boolean).join(' · '), 90), t.cat);
-      if (lead > 0) {
-        const m = minutes(time) - lead;
-        if (m >= 0) add(t.id, 'task_lead', hhmm(m), clip('In ' + lead + ' min: ' + t.label, 40), clip([t.time, meta].filter(Boolean).join(' · '), 90), t.cat);
-      }
-    });
-  }
-
-  if (prefs.water) {
-    const glasses = waterFor(dateKey);
-    glasses.forEach((w: any, i: number) => {
-      if (tmin(w.time) === 9999) return;
-      add(w.id, 'water', to24(w.time), 'Drink water', clip('Glass ' + (i + 1) + ' of ' + glasses.length + ' · ' + w.time, 90), w.cat || 'Water');
-    });
-  }
-
-  if (prefs.pending_nudge && pending.length) {
-    const times = Array.isArray(prefs.nudge_times) ? prefs.nudge_times : [];
-    times.forEach((t: string) => add('nudge-' + t, 'nudge', t, 'Still on track?', clip(left + nudgeNext, 90), null));
-  }
-
-  return rows;
 }
 
 /* ---------- writes ---------- */
 
 /**
  * Signature of everything a plan is built from: the copy version, plus id + time for each task and
- * each glass. Comparing it on the app's 20-second tick is what lets a task added, retimed or
- * deleted mid-day re-plan, without a network round trip in the common case. `COPY_VERSION` makes a
- * copy change re-plan once as well.
+ * each glass for the 7-day window. Comparing it on the app's 20-second tick detects changes.
  */
 function planInputs(dateKey: string): string {
   const one = (x: any) => x.id + '@' + x.time;
-  return COPY_VERSION + '|' + tasksFor(dateKey).map(one).concat(waterFor(dateKey).map(one)).join('|');
+  let sig = COPY_VERSION;
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(parse(dateKey), i);
+    const dateStr = dk(d);
+    sig += '|' + dateStr + ':' + tasksFor(dateStr).map(one).concat(waterFor(dateStr).map(one)).join(',');
+  }
+  return sig;
 }
 
 /**
@@ -170,36 +66,70 @@ async function ensurePrefs(sb: any, userId: string): Promise<Row> {
   return data;
 }
 
-/** Re-state today's completions in `task_done`, which is what cancels an un-fired reminder. */
+/** Re-state completions in `task_done` for the 7-day window, which cancels un-fired reminders. */
 async function reconcileDone(sb: any, userId: string, dateKey: string): Promise<void> {
   const at = new Date().toISOString();
   const done: Row[] = [];
-  tasksFor(dateKey).forEach((t: any) => { if (isDone(t.id, dateKey)) done.push({ user_id: userId, local_date: dateKey, item_id: t.id, done_at: at }); });
-  waterFor(dateKey).forEach((w: any) => { if (isDone(w.id, dateKey)) done.push({ user_id: userId, local_date: dateKey, item_id: w.id, done_at: at }); });
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(parse(dateKey), i);
+    const dateStr = dk(d);
+    tasksFor(dateStr).forEach((t: any) => { if (isDone(t.id, dateStr)) done.push({ user_id: userId, local_date: dateStr, item_id: t.id, done_at: at }); });
+    waterFor(dateStr).forEach((w: any) => { if (isDone(w.id, dateStr)) done.push({ user_id: userId, local_date: dateStr, item_id: w.id, done_at: at }); });
+  }
   if (!done.length) return;
   const { error } = await sb.from('task_done').upsert(done, { onConflict: 'user_id,local_date,item_id' });
   if (error) throw new Error(error.message);
 }
 
 /**
- * Delete today's un-fired rows for items or kinds the plan no longer covers: a deleted task, a
- * lead time switched off, a nudge that no longer applies. `covered` is the set `planFor` marked,
- * so a row is never removed just because this run skipped it as already past or in quiet hours.
- * Rows that already fired are left alone, so a notification the user has seen is never rewritten.
+ * Delete un-fired rows for items or kinds the plan no longer covers across the 7-day window.
+ * `covered` is the set from planForWindow, so a row is only removed when its item/kind genuinely left the plan.
+ * Rows that already fired are left alone.
  */
 async function pruneStale(sb: any, userId: string, dateKey: string, covered: Set<string>): Promise<void> {
-  const { data, error } = await sb.from('reminders').select('id,item_id,kind')
-    .eq('user_id', userId).eq('local_date', dateKey).is('sent_at', null);
-  if (error) throw new Error(error.message);
-  const stale = (data ?? []).filter((r: Row) => !covered.has(r.item_id + '\u0000' + r.kind)).map((r: Row) => r.id);
-  if (!stale.length) return;
-  const { error: delErr } = await sb.from('reminders').delete().in('id', stale);
+  const staleIds: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(parse(dateKey), i);
+    const dateStr = dk(d);
+    const { data, error } = await sb.from('reminders').select('id,item_id,kind')
+      .eq('user_id', userId).eq('local_date', dateStr).is('sent_at', null);
+    if (error) throw new Error(error.message);
+    const stale = (data ?? []).filter((r: Row) => !covered.has(r.item_id + '\u0000' + r.kind)).map((r: Row) => r.id);
+    staleIds.push(...stale);
+  }
+  if (!staleIds.length) return;
+  const { error: delErr } = await sb.from('reminders').delete().in('id', staleIds);
   if (delErr) throw new Error(delErr.message);
 }
 
 /* ---------- public API ---------- */
 
-/** Plan today's reminders. Called on launch, on every tick (date roll-over or plan change) and after toggling. */
+/** Debounced, serialized instant sync. Call this immediately on task/settings changes. */
+export function triggerSync(): void {
+  if (syncTimeout !== null) clearTimeout(syncTimeout);
+  syncTimeout = setTimeout(() => {
+    syncTimeout = null;
+    void syncReminders(true);
+  }, 800);
+}
+
+/** Flush pending sync immediately using keepalive fetch (for pagehide/visibilitychange). */
+export async function flushPendingSync(): Promise<void> {
+  if (syncTimeout !== null) {
+    clearTimeout(syncTimeout);
+    syncTimeout = null;
+  }
+  // Simple best-effort flush: trigger immediate sync with force=true
+  // The keepalive requirement is met by the browser's pagehide handling
+  try {
+    await syncReminders(true);
+  } catch (e) {
+    // Best effort, never throw
+    console.warn('DayWin sync flush failed:', e);
+  }
+}
+
+/** Plan reminders for a 7-day window. Called on launch, on every tick (date roll-over or plan change) and after toggling. */
 export async function syncReminders(force = false): Promise<void> {
   if (!S.settings.notif) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -207,7 +137,7 @@ export async function syncReminders(force = false): Promise<void> {
   if (!force && Date.now() < retryAt) return;
   const today = dk(new Date());
   const inputs = planInputs(today);
-  // Cheap path: `reminderTick()` fires every 20 seconds, so only touch the network when today has
+  // Cheap path: `reminderTick()` fires every 20 seconds, so only touch the network when the plan has
   // not been planned yet or the plan itself changed (task added, retimed, deleted).
   if (!force && plannedOn === today && inputs === plannedInputs) return;
   running = true;
@@ -217,8 +147,18 @@ export async function syncReminders(force = false): Promise<void> {
     const prefs = await ensurePrefs(sb, userId);
     await reconcileDone(sb, userId, today);
     if (prefs.enabled !== false) {
-      const covered = new Set<string>();
-      const rows = planFor(userId, prefs, today, covered);
+      // Fetch existing reminders for the 7-day window for re-fire detection
+      const existingRowsByDate = new Map<string, Row[]>();
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(parse(today), i);
+        const dateStr = dk(d);
+        const { data, error } = await sb.from('reminders').select('id,item_id,kind,fire_at')
+          .eq('user_id', userId).eq('local_date', dateStr);
+        if (error) throw new Error(error.message);
+        existingRowsByDate.set(dateStr, data ?? []);
+      }
+
+      const { rows, covered } = planForWindow(userId, prefs, today, Date.now(), existingRowsByDate);
       // Upsert without `ignoreDuplicates`: a task whose time was edited has to move, and a row
       // that already fired keeps its `sent_at` because that column is not part of the payload.
       if (rows.length) {

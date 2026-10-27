@@ -5,6 +5,7 @@ import { render, commit } from './store';
 import { toast } from './toast';
 import { showReminderCard } from './notifcard';
 import { enablePush, disablePush } from './notif/push';
+import { triggerSync } from './notif/reminders';
 import { setRemindersEnabled, syncTaskDone } from './notif/reminders';
 
 type D = Record<string, any>;
@@ -45,6 +46,7 @@ export const A: Record<string, (d?: D) => void> = {
     commit();
     // `task_done` is what cancels an un-fired reminder server-side.
     void syncTaskDone(d!.id, d!.k, done);
+    triggerSync();
     // The last task of the day gets the celebration card (confetti, no buttons) instead of a toast.
     if (st.n && st.pct === 100 && done && !/^s?w\d/.test(d!.id)) {
       showReminderCard({ id: 'perfect-' + d!.k, kind: 'celebrate', title: 'Perfect day', meta: 'Every task done', cat: 'Other', icon: 'trophy', celebrate: true });
@@ -57,7 +59,7 @@ export const A: Record<string, (d?: D) => void> = {
     ui.timer = { mode: 'task', taskId: d!.id, total: m * 60, left: m * 60, end: 0, running: false, sessions: ui.timer.sessions };
     ui.page = 'timer'; ui.tab = 'more'; render();
   },
-  delx(d) { S.extras[d!.k] = (S.extras[d!.k] || []).filter((x: any) => x.id !== d!.id); ui.open = ''; commit('Task deleted'); },
+  delx(d) { S.extras[d!.k] = (S.extras[d!.k] || []).filter((x: any) => x.id !== d!.id); ui.open = ''; commit('Task deleted'); triggerSync(); },
   soff(d) { ui.statOff = Math.min(0, (ui.statOff || 0) + Number(d!.v)); render(); },
   cm(d) {
     let m = ui.calM + Number(d!.v), y = ui.calY;
@@ -69,12 +71,13 @@ export const A: Record<string, (d?: D) => void> = {
   csel(d) { ui.calSel = d!.v; ui.confirm = ''; render(); },
   openday(d) { ui.sel = d!.v; ui.weekStart = sow(parse(d!.v)); ui.tab = 'today'; ui.page = ''; render(); },
   askdel(d) { ui.confirm = (d && d.id) || ''; render(); },
-  delmoney(d) { delete S.money[d!.id]; ui.confirm = ''; commit('Entry deleted'); },
+  delmoney(d) { delete S.money[d!.id]; ui.confirm = ''; commit('Entry deleted'); triggerSync(); },
   editmoney(d) { openSheet('money', { id: d!.id }); },
   delevt(d) {
     S.events[d!.k] = (S.events[d!.k] || []).filter((e: any) => e.id !== d!.id);
     if (!S.events[d!.k].length) delete S.events[d!.k];
     ui.confirm = ''; commit('Event deleted');
+    triggerSync();
   },
   nopen(d) { ui.noteId = d!.id; ui.confirm = ''; render(); },
   nback() { ui.noteId = ''; ui.confirm = ''; render(); },
@@ -123,6 +126,7 @@ export const A: Record<string, (d?: D) => void> = {
       void disablePush();
       void setRemindersEnabled(false);
     }
+    triggerSync();
   },
   tdark() { S.settings.theme = S.settings.theme === 'dark' ? 'light' : 'dark'; applyTheme(); commit(); },
   faq(d) { ui.faq = ui.faq === Number(d!.v) ? -1 : Number(d!.v); render(); },

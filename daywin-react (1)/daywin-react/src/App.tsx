@@ -12,7 +12,7 @@ import InstallPrompt from './components/InstallPrompt';
 import NotifCard from './components/NotifCard';
 import { pwaManager } from './lib/pwa';
 import { syncPushSubscription } from './lib/notif/push';
-import { syncReminders, reminderTick } from './lib/notif/reminders';
+import { syncReminders, reminderTick, triggerSync, flushPendingSync } from './lib/notif/reminders';
 import { Landing, Login, Wizard } from './views/Onboarding';
 import Today from './views/Today';
 import Stats from './views/Stats';
@@ -173,10 +173,22 @@ export default function App() {
 
   // Apply pending_actions on launch and when tab becomes visible
   useEffect(() => {
-    const apply = () => { if (S.settings.notif) void applyPendingActions(); };
+    const apply = () => {
+      if (S.settings.notif) void applyPendingActions();
+      // Trigger sync when becoming visible
+      if (document.visibilityState === 'visible') triggerSync();
+      // Flush sync when hidden
+      if (document.visibilityState === 'hidden') void flushPendingSync();
+    };
     apply();
     document.addEventListener('visibilitychange', apply);
-    return () => document.removeEventListener('visibilitychange', apply);
+    document.addEventListener('pagehide', () => void flushPendingSync());
+    document.addEventListener('online', triggerSync);
+    return () => {
+      document.removeEventListener('visibilitychange', apply);
+      document.removeEventListener('pagehide', () => void flushPendingSync());
+      document.removeEventListener('online', triggerSync);
+    };
   }, []);
 
   useEffect(() => {
