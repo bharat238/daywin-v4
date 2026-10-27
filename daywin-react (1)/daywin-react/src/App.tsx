@@ -6,7 +6,6 @@ import { subscribe, getVersion, render } from './lib/store';
 import { toastState } from './lib/toast';
 import { A, timerTick } from './lib/actions';
 import { syncHist, installPopstate, installSwipe, swipeFlags, navHook, TABS } from './lib/nav';
-import { sb } from './lib/notif/supabase';
 import { Ic } from './components/ui';
 import Layer from './components/Sheet';
 import InstallPrompt from './components/InstallPrompt';
@@ -68,7 +67,7 @@ async function applyPendingActions() {
   if (!S.settings.notif) return;
 
   try {
-    const { ensureUser } = await import('./lib/notif/supabase');
+    const { sb, ensureUser } = await import('./lib/notif/supabase');
     const userId = await ensureUser();
 
     const { data, error } = await sb
