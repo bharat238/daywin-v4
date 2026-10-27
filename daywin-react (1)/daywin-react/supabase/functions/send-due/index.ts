@@ -176,8 +176,15 @@ function tapUrl(r: Reminder): string {
   return `./?open=task:${encodeURIComponent(r.item_id)}&d=${encodeURIComponent(r.local_date)}`
 }
 
+/** Clip text to max characters, adding ellipsis if truncated. */
+function clip(text: string | null | undefined, max: number): string {
+  const value = String(text == null ? '' : text).trim()
+  if (value.length <= max) return value
+  return value.slice(0, max - 1).replace(/\s+\S*$/, '').trim() + '\u2026'
+}
+
 /** Payload the service worker reads in its `push` listener. */
-async function payloadFor(r: Reminder): Promise<string> {
+async function payloadFor(r: Reminder, sb: any): Promise<string> {
   const baseUrl = (Deno.env.get('PUBLIC_APP_URL') ?? 'https://daywin.vercel.app').replace(/\/+$/, '')
 
   // Determine the card image key based on kind and category
@@ -190,9 +197,58 @@ async function payloadFor(r: Reminder): Promise<string> {
     imageKey = r.cat
   }
 
+  let title = r.title
+  let body = r.body
+
+  // Dynamic nudge body: calculate at send time
+  if (r.kind === 'nudge') {
+    try {
+      const now = new Date()
+      // Count task_due reminders for this local_date with no task_done
+      const { data: tasks, error: tasksError } = await sb
+        .from('reminders')
+        .select('item_id, title, fire_at')
+        .eq('user_id', r.user_id)
+        .eq('local_date', r.local_date)
+        .eq('kind', 'task_due')
+        .gt('fire_at', now.toISOString())
+
+      if (tasksError) {
+        console.error('send-due: could not fetch tasks for nudge:', tasksError.message)
+      } else if (tasks && tasks.length > 0) {
+        // Get the IDs of completed tasks
+        const { data: doneItems, error: doneError } = await sb
+          .from('task_done')
+          .select('item_id')
+          .eq('user_id', r.user_id)
+          .eq('local_date', r.local_date)
+
+        const doneIds = new Set((doneItems ?? []).map((d: any) => d.item_id))
+        const pending = tasks.filter((t: any) => !doneIds.has(t.item_id))
+
+        if (pending.length === 0) {
+          title = 'All done today'
+          body = 'Nice work. Everything is checked off.'
+        } else {
+          const next = pending.sort((a: any, b: any) => new Date(a.fire_at).getTime() - new Date(b.fire_at).getTime())[0]
+          const label = clip(next.title, 40)
+          const time = new Date(next.fire_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+          body = `${pending.length} task${pending.length === 1 ? '' : 's'} left today. Next: ${label} at ${time}`
+        }
+      } else {
+        // No tasks planned, skip sending
+        console.log(`send-due: skipping nudge ${r.id}, no tasks planned for ${r.local_date}`)
+        return '' // Signal to skip
+      }
+    } catch (err) {
+      console.error('send-due: dynamic nudge calculation failed, falling back to static body:', errorMessage(err))
+      // Fall back to stored static body
+    }
+  }
+
   const payload: Record<string, unknown> = {
-    title: r.title,
-    body: r.body,
+    title,
+    body,
     tag: `${r.kind}:${r.item_id}`,
     icon: `${baseUrl}/icons/notif-192.v1.png`,
     image: `${baseUrl}/cards/${imageKey}.v1.png`,
@@ -324,6 +380,16 @@ async function handler(req: Request): Promise<Response> {
 
     const jobs: Job[] = []
     for (const reminder of reminders) {
+      // Skip nudges with no tasks planned (payloadFor returns empty string)
+      if (reminder.kind === 'nudge') {
+        const payload = await payloadFor(reminder, sb)
+        if (payload === '') {
+          summary.claimed--
+          consumedReminders.add(reminder.id)
+          continue
+        }
+      }
+
       const subs = byUser.get(reminder.user_id) ?? []
       if (subs.length === 0) {
         // There is nothing to push to, so this is not a delivery failure. Reopening the row would
@@ -361,7 +427,12 @@ async function handler(req: Request): Promise<Response> {
               endpoint: sub.endpoint,
               keys: { p256dh: sub.p256dh!, auth: sub.auth! },
             })
-            await subscriber.pushTextMessage(await payloadFor(reminder), {
+            const payload = await payloadFor(reminder, sb)
+            if (payload === '') {
+              // Skip nudges with no tasks planned
+              return { reminder, sub, ok: true as const, skipped: true as const }
+            }
+            await subscriber.pushTextMessage(payload, {
               ttl: MESSAGE_TTL_SECONDS,
               urgency: webpush.Urgency.High,
             })
@@ -374,8 +445,13 @@ async function handler(req: Request): Promise<Response> {
 
       for (const result of results) {
         if (result.ok) {
-          deliveredIds.push(result.sub.id)
-          deliveredReminders.add(result.reminder.id)
+          if ((result as any).skipped) {
+            // Nudge skipped due to no tasks, count as delivered
+            deliveredReminders.add(result.reminder.id)
+          } else {
+            deliveredIds.push(result.sub.id)
+            deliveredReminders.add(result.reminder.id)
+          }
           continue
         }
         if (result.status !== undefined && DEAD_ENDPOINT_STATUSES.has(result.status)) {

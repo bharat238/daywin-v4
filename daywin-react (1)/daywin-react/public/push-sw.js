@@ -97,8 +97,14 @@ self.addEventListener('notificationclick', (event) => {
         headers: { 'Content-Type': 'application/json' },
         body: body,
         keepalive: true
+      }).then(function (res) {
+        // Only treat as error if status >= 400
+        if (res.status >= 400) {
+          throw new Error('HTTP ' + res.status);
+        }
+        // Success: do nothing else
       }).catch(function (err) {
-        // Network failure: show a follow-up notification
+        // Network failure or HTTP error: show a follow-up notification
         return self.registration.showNotification('DayWin', {
           body: 'Could not save, open DayWin',
           tag: 'action-error',
