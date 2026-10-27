@@ -11,10 +11,13 @@
 //      title: "Workout",
 //      body:  "Now, 6:00 PM · Health · 30m",
 //      tag:   "task_due:w3",                     // "<kind>:<item_id>", replaces the previous one
-//      icon:  "/icons/icon-192.v3.png",
+//      icon:  "https://daywin.vercel.app/icons/notif-192.v1.png",
+//      image: "https://daywin.vercel.app/cards/Health.v1.png",  // category banner image
 //      ts:    1761511200000,                     // optional; the worker falls back to Date.now()
+//      actions: [{action:'done',title:'Done'}, {action:'snooze',title:'Snooze 10 min'}],  // optional
 //      data:  { reminderId, kind, itemId, date, cat,
-//               url: "./?open=task:<itemId>&d=<date>" }   // "./" for anything that is not a task
+//               url: "./?open=task:<itemId>&d=<date>",
+//               act: { url, exp, doneSig, snoozeSig } }  // action tokens (optional)
 //    }
 //  `badge`, `vibrate`, `lang` and `timestamp` below are display options added here, not sent by
 //  the function. Keep this in sync with `payloadFor()` in that Edge Function.
@@ -48,6 +51,9 @@ self.addEventListener('push', (event) => {
   };
   if (payload.image) {
     options.image = scopeUrl(payload.image);
+  }
+  if (payload.actions) {
+    options.actions = payload.actions;
   }
   if (payload.tag) {
     options.tag = payload.tag;
