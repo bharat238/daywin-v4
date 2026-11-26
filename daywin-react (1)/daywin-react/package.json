@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "postbuild": "node scripts/validate_pwa.mjs",
+    "postbuild": "node scripts/validate_pwa.mjs && node scripts/check_plan_conditional.mjs",
+    "check:plan": "node scripts/check_plan_real.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
