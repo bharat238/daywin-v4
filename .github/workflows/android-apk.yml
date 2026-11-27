@@ -40,7 +40,15 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      # The ubuntu runner already has the Android SDK (ANDROID_HOME). The old setup-android action failed with
+      # "Failed to find package 'tools'", so we only accept licences and make sure API 34 is present.
+      - name: Android SDK licences and platform
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKM=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          echo "sdkmanager: $SDKM"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "platform-tools" || true
 
       - uses: actions/cache@v4
         with:
