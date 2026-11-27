@@ -14,6 +14,10 @@
  */
 import { S, TK, dk, tasksFor, waterFor, isDone, parse, addDays } from '../core';
 import { planForWindow, clip } from './plan';
+import { isNative } from '../native/platform';
+
+/** On the Android app reminders are scheduled on the phone (src/lib/native/scheduler.ts), not mirrored to a server. */
+const native = () => import('../native/scheduler');
 
 type Row = Record<string, any>;
 
@@ -106,6 +110,7 @@ async function pruneStale(sb: any, userId: string, dateKey: string, covered: Set
 
 /** Debounced, serialized instant sync. Call this immediately on task/settings changes. */
 export function triggerSync(): void {
+  if (isNative) { void native().then((m) => m.requestSync()); return; }
   if (syncTimeout !== null) clearTimeout(syncTimeout);
   syncTimeout = setTimeout(() => {
     syncTimeout = null;
@@ -115,14 +120,63 @@ export function triggerSync(): void {
 
 /** Flush pending sync immediately using keepalive fetch (for pagehide/visibilitychange). */
 export async function flushPendingSync(): Promise<void> {
+  if (isNative) return;
   if (syncTimeout !== null) {
     clearTimeout(syncTimeout);
     syncTimeout = null;
   }
-  // Simple best-effort flush: trigger immediate sync with force=true
-  // The keepalive requirement is met by the browser's pagehide handling
+  // Real keepalive flush via Supabase REST API
   try {
-    await syncReminders(true);
+    const { sb, ensureUser } = await import('./supabase');
+    const userId = await ensureUser();
+    const { data } = await sb.auth.getSession();
+    if (!data?.session?.access_token) return;
+
+    const token = data.session.access_token;
+    const baseUrl = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, '') || '';
+    const apiKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+    const today = dk(new Date());
+
+    // Fetch all reminders for the 7-day window
+    const allRows: Row[] = [];
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(parse(today), i);
+      const dateStr = dk(d);
+      const { data: rows, error } = await sb.from('reminders').select('*')
+        .eq('user_id', userId).eq('local_date', dateStr);
+      if (error) throw new Error(error.message);
+      if (rows) allRows.push(...rows);
+    }
+
+    // Check body size (60 KB limit)
+    const body = JSON.stringify(allRows);
+    if (body.length > 60000) {
+      // Send only today's rows if too large
+      const todayRows = allRows.filter(r => r.local_date === today);
+      await fetch(`${baseUrl}/rest/v1/reminders?on_conflict=user_id,local_date,item_id,kind`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'apikey': apiKey,
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates,missing=default',
+        },
+        body: JSON.stringify(todayRows),
+      });
+    } else {
+      await fetch(`${baseUrl}/rest/v1/reminders?on_conflict=user_id,local_date,item_id,kind`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'apikey': apiKey,
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates,missing=default',
+        },
+        body,
+      });
+    }
   } catch (e) {
     // Best effort, never throw
     console.warn('DayWin sync flush failed:', e);
@@ -131,6 +185,7 @@ export async function flushPendingSync(): Promise<void> {
 
 /** Plan reminders for a 7-day window. Called on launch, on every tick (date roll-over or plan change) and after toggling. */
 export async function syncReminders(force = false): Promise<void> {
+  if (isNative) { try { const m = await native(); await m.syncNative(force); } catch { /* ignore */ } return; }
   if (!S.settings.notif) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   if (running) return;
@@ -152,19 +207,42 @@ export async function syncReminders(force = false): Promise<void> {
       for (let i = 0; i < 7; i++) {
         const d = addDays(parse(today), i);
         const dateStr = dk(d);
-        const { data, error } = await sb.from('reminders').select('id,item_id,kind,fire_at')
+        const { data, error } = await sb.from('reminders').select('id,item_id,kind,fire_at,sent_at')
           .eq('user_id', userId).eq('local_date', dateStr);
         if (error) throw new Error(error.message);
         existingRowsByDate.set(dateStr, data ?? []);
       }
 
       const { rows, covered } = planForWindow(userId, prefs, today, Date.now(), existingRowsByDate);
-      // Upsert without `ignoreDuplicates`: a task whose time was edited has to move, and a row
-      // that already fired keeps its `sent_at` because that column is not part of the payload.
-      if (rows.length) {
-        const { error } = await sb.from('reminders').upsert(rows, { onConflict: 'user_id,local_date,item_id,kind' });
+      
+      // Split rows into two groups: normal rows (no sent_at/snoozed_to) and re-arm rows
+      const normalRows: Row[] = [];
+      const rearmRows: Row[] = [];
+      for (const r of rows) {
+        if (r.sent_at === null || r.snoozed_to === null) {
+          rearmRows.push(r);
+        } else {
+          normalRows.push(r);
+        }
+      }
+
+      // Upsert normal rows first (without sent_at/snoozed_to keys, so existing values are preserved)
+      if (normalRows.length) {
+        const { error } = await sb.from('reminders').upsert(normalRows, {
+          onConflict: 'user_id,local_date,item_id,kind',
+          defaultToNull: false,
+        });
         if (error) throw new Error(error.message);
       }
+
+      // Upsert re-arm rows (with explicit sent_at:null, snoozed_to:null)
+      if (rearmRows.length) {
+        const { error } = await sb.from('reminders').upsert(rearmRows, {
+          onConflict: 'user_id,local_date,item_id,kind',
+        });
+        if (error) throw new Error(error.message);
+      }
+
       await pruneStale(sb, userId, today, covered);
     }
     plannedOn = today;
@@ -185,6 +263,7 @@ export function reminderTick(): void {
 
 /** Follow `S.settings.notif`: `enabled` gates delivery in `claim_due_reminders`. */
 export async function setRemindersEnabled(on: boolean): Promise<void> {
+  if (isNative) { try { const m = await native(); if (on) await m.syncNative(true); else await m.disableNative(); } catch { /* ignore */ } return; }
   try {
     const { sb, ensureUser } = await import('./supabase');
     const userId = await ensureUser();
@@ -210,6 +289,7 @@ export async function setRemindersEnabled(on: boolean): Promise<void> {
  */
 export async function snoozeReminder(itemId: string, kind: string, minutes = 10): Promise<void> {
   if (!S.settings.notif || !itemId || !kind) return;
+  if (isNative) { try { const m = await native(); await m.snoozeItemById(itemId, kind, TK, minutes); } catch { /* ignore */ } return; }
   try {
     const { sb, ensureUser } = await import('./supabase');
     const userId = await ensureUser();
@@ -225,6 +305,7 @@ export async function snoozeReminder(itemId: string, kind: string, minutes = 10)
 
 /** Record or clear one completion so the server cancels (or restores) its reminder. */
 export async function syncTaskDone(itemId: string, dateKey: string, done: boolean): Promise<void> {
+  if (isNative) return;
   if (!S.settings.notif || !itemId || !dateKey || dateKey > TK) return;
   try {
     const { sb, ensureUser } = await import('./supabase');

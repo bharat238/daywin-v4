@@ -1,0 +1,114 @@
+name: Build Android APK
+
+# Builds the DayWin Android app on GitHub's servers. Download the APK from the run's "Artifacts".
+# Run it by hand: Actions tab > "Build Android APK" > Run workflow. It also runs when app code changes on main
+# and when you push a tag like v1.0.0 (then the APK is attached to a GitHub Release too).
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    branches: [main]
+    paths:
+      - 'daywin-react (1)/daywin-react/**'
+      - '.github/workflows/android-apk.yml'
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  APP_DIR: daywin-react (1)/daywin-react
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: daywin-react (1)/daywin-react/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('daywin-react (1)/daywin-react/android/**/*.gradle*', 'daywin-react (1)/daywin-react/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Install dependencies
+        working-directory: ${{ env.APP_DIR }}
+        run: npm ci
+
+      - name: Planner test
+        working-directory: ${{ env.APP_DIR }}
+        run: npm run check:plan
+
+      - name: Build web app
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          # The Android app does not use Supabase or web push, so placeholders are fine when secrets are not set.
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://placeholder.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'placeholder' }}
+          VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY || 'BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }}
+        run: npm run build
+
+      - name: Copy web app into the Android project
+        working-directory: ${{ env.APP_DIR }}
+        run: npx cap sync android
+
+      - name: Prepare signing key (optional)
+        id: sign
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/daywin.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/daywin.jks" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_B64 secret. The APK is signed with a temporary debug key, so each build has a different signature and must be installed after uninstalling the previous one. See ANDROID.md to set a permanent key."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build APK
+        working-directory: ${{ env.APP_DIR }}/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then TASK=assembleRelease; else TASK=assembleDebug; fi
+          VERSION=$(node -p "require('../package.json').version")
+          ./gradlew "$TASK" --no-daemon -PversionCode=${{ github.run_number }} -PversionName="$VERSION.${{ github.run_number }}"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          APK=$(find app/build/outputs/apk -name '*.apk' | head -n 1)
+          cp "$APK" "$GITHUB_WORKSPACE/out/DayWin-${VERSION}.${{ github.run_number }}.apk"
+          ls -l "$GITHUB_WORKSPACE/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DayWin-apk-${{ github.run_number }}
+          path: out/*.apk
+          retention-days: 30
+
+      - name: Attach APK to the release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.apk

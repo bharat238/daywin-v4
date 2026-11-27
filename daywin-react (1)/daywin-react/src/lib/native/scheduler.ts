@@ -1,0 +1,344 @@
+/**
+ * Native (Android) reminder scheduler.
+ *
+ * The web app plans reminders into Supabase and lets a server push them. On the phone we skip all of
+ * that: the SAME planner (src/lib/notif/plan.ts) produces the rows, and Android's AlarmManager (through
+ * @capacitor/local-notifications, exact + allowWhileIdle) fires them on time, offline, with the app closed.
+ *
+ * Rules (mirrors the web planner): next 7 days, done tasks skipped, past times skipped, quiet hours apply to
+ * water and nudges only, never to tasks. Capacitor plugins are imported lazily and every call is guarded, so
+ * a failure can never break the app.
+ */
+import { S, TK, CC, ui, isDone, tasksFor, waterFor, dk, parse } from '../core';
+import { A } from '../actions';
+import { render } from '../store';
+import { toast } from '../toast';
+import { planForWindow, type Row } from '../notif/plan';
+
+const MAX_SCHEDULED = 400;   // Android allows about 500 alarms per app; 7 days x ~40 = 280, so the cap is only a safety net.
+const SNOOZE_KEY = 'daywin.snooze';
+const SIG_KEY = 'daywin.nativeSig';
+
+type Item = any;
+
+/* ---------- plugin access ---------- */
+// NOTE: never return a Capacitor plugin object from an async function. Awaiting it makes JS probe `.then`,
+// which Capacitor reports as "plugin method not implemented". Return the module namespace instead.
+const lnMod = () => import('@capacitor/local-notifications');
+const appMod = () => import('@capacitor/app');
+
+/* ---------- local prefs (the web app keeps these server side; on the phone they are fixed defaults) ---------- */
+export function localPrefs(): Row {
+  return {
+    enabled: true, task_due: true, lead_minutes: 0, water: true, pending_nudge: true,
+    nudge_times: ['13:00', '18:00'], quiet_start: '22:30', quiet_end: '04:30',
+  };
+}
+
+/* ---------- ids and conversion ---------- */
+export function hashId(key: string): number {
+  let h = 5381;
+  for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) | 0;
+  return (Math.abs(h) % 2147480000) + 1;
+}
+
+function channelFor(kind: string): string {
+  return kind === 'water' ? 'water' : kind === 'nudge' ? 'nudges' : 'tasks';
+}
+
+function deepLink(itemId: string, dateKey: string): string {
+  return './?open=task:' + encodeURIComponent(itemId) + '&d=' + dateKey;
+}
+
+function toItem(r: Row): Item {
+  const id = hashId(r.local_date + '|' + r.kind + '|' + r.item_id);
+  const actionable = r.kind === 'task_due' || r.kind === 'task_lead' || r.kind === 'water';
+  const item: Item = {
+    id,
+    title: r.title,
+    body: r.body,
+    largeBody: r.body,
+    schedule: { at: new Date(r.fire_at), allowWhileIdle: true },
+    channelId: channelFor(r.kind),
+    smallIcon: 'ic_stat_daywin',
+    largeIcon: 'ic_large_daywin',
+    iconColor: (CC as any)[r.cat] || '#6C5CE7',
+    group: r.local_date,
+    autoCancel: true,
+    extra: { kind: r.kind, itemId: r.item_id, dateKey: r.local_date, url: deepLink(r.item_id, r.local_date) },
+  };
+  if (actionable) item.actionTypeId = r.kind === 'water' ? 'WATER' : 'TASK';
+  return item;
+}
+
+/* ---------- snoozes survive a resync ---------- */
+interface Snooze { id: number; at: number; title: string; body: string; kind: string; itemId: string; dateKey: string; cat: string }
+
+function readSnoozes(): Snooze[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SNOOZE_KEY) || '[]');
+    const now = Date.now();
+    return Array.isArray(raw) ? raw.filter((s: Snooze) => s && s.at > now && !isDone(s.itemId, s.dateKey)) : [];
+  } catch { return []; }
+}
+function writeSnoozes(list: Snooze[]) {
+  try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+}
+
+function snoozeItem(s: Snooze): Item {
+  return {
+    id: s.id,
+    title: s.title,
+    body: s.body,
+    largeBody: s.body,
+    schedule: { at: new Date(s.at), allowWhileIdle: true },
+    channelId: channelFor(s.kind),
+    smallIcon: 'ic_stat_daywin',
+    largeIcon: 'ic_large_daywin',
+    iconColor: (CC as any)[s.cat] || '#6C5CE7',
+    autoCancel: true,
+    actionTypeId: s.kind === 'water' ? 'WATER' : 'TASK',
+    extra: { kind: s.kind, itemId: s.itemId, dateKey: s.dateKey, url: deepLink(s.itemId, s.dateKey), snoozed: true },
+  };
+}
+
+/** Title/body for an item that is only known by id (used by in-app and notification snoozes). */
+function describe(itemId: string, kind: string, dateKey: string): { title: string; body: string; cat: string } | null {
+  if (kind === 'water') {
+    const w = waterFor(dateKey).filter((x: any) => x.id === itemId)[0];
+    return w ? { title: 'Drink water', body: 'Time for a glass of water', cat: 'Water' } : null;
+  }
+  const t = tasksFor(dateKey).filter((x: any) => x.id === itemId)[0];
+  if (!t) return null;
+  const meta = [t.cat, t.dur].filter(Boolean).join(' · ');
+  return { title: String(t.label).slice(0, 40), body: ['Now, ' + t.time, meta].filter(Boolean).join(' · '), cat: t.cat || 'Other' };
+}
+
+export async function snoozeItemById(itemId: string, kind: string, dateKey: string, minutes = 10): Promise<void> {
+  try {
+    const d = describe(itemId, kind, dateKey);
+    if (!d || isDone(itemId, dateKey)) return;
+    const at = Date.now() + Math.max(1, minutes) * 60000;
+    const list = readSnoozes().filter((s) => !(s.itemId === itemId && s.dateKey === dateKey && s.kind === kind));
+    const s: Snooze = { id: hashId('snooze|' + dateKey + '|' + kind + '|' + itemId), at, title: d.title, body: d.body, kind, itemId, dateKey, cat: d.cat };
+    list.push(s);
+    writeSnoozes(list);
+    const L = (await lnMod()).LocalNotifications;
+    await L.schedule({ notifications: [snoozeItem(s)] });
+  } catch (e) {
+    console.warn('DayWin snooze failed:', e);
+  }
+}
+
+/* ---------- build the full schedule ---------- */
+export function buildItems(nowMs = Date.now()): Item[] {
+  const today = dk(new Date(nowMs));
+  const { rows } = planForWindow('local', localPrefs(), today, nowMs, new Map(), MAX_SCHEDULED);
+  // The web planner leaves "done" to the server (task_done). On the phone we drop finished tasks and water here.
+  const live = rows.filter((r) => !((r.kind === 'task_due' || r.kind === 'task_lead' || r.kind === 'water') && isDone(r.item_id, r.local_date)));
+  const items = live.map(toItem);   // already time-ordered and capped by the planner
+  const used = new Set<number>();
+  for (const it of items) {          // resolve (very unlikely) id collisions deterministically
+    while (used.has(it.id)) it.id = (it.id % 2147480000) + 1;
+    used.add(it.id);
+  }
+  for (const s of readSnoozes()) if (!used.has(s.id)) items.push(snoozeItem(s));
+  return items;
+}
+
+function signature(items: Item[]): string {
+  let h = 0;
+  const s = items.map((i) => i.id + '@' + new Date(i.schedule.at).getTime() + ':' + i.title + ':' + i.body + ':' + i.iconColor).join('|');
+  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  return items.length + ':' + h;
+}
+
+/* ---------- permission handling ---------- */
+export interface NativePerm { notifications: 'granted' | 'denied' | 'prompt'; exact: 'granted' | 'denied' | 'prompt' | 'unknown' }
+
+export async function permissionState(): Promise<NativePerm> {
+  const L = (await lnMod()).LocalNotifications;
+  let notifications: NativePerm['notifications'] = 'prompt';
+  let exact: NativePerm['exact'] = 'unknown';
+  try { const d = (await L.checkPermissions()).display as string; notifications = d === 'granted' ? 'granted' : d === 'denied' ? 'denied' : 'prompt'; } catch { /* ignore */ }
+  try { exact = ((await L.checkExactNotificationSetting()).exact_alarm as any) || 'unknown'; } catch { /* ignore */ }
+  return { notifications, exact };
+}
+
+export async function enableNative(): Promise<{ ok: boolean; reason?: string; exactMissing?: boolean }> {
+  try {
+    const L = (await lnMod()).LocalNotifications;
+    let p = await L.checkPermissions();
+    if (p.display === 'prompt' || (p.display as string) === 'prompt-with-rationale') p = await L.requestPermissions();
+    if (p.display !== 'granted') {
+      return { ok: false, reason: 'Notifications are blocked. Turn them on in Android Settings > Apps > DayWin > Notifications.' };
+    }
+    await ensureChannels();
+    let exactMissing = false;
+    try {
+      const e = await L.checkExactNotificationSetting();
+      exactMissing = e.exact_alarm !== 'granted';
+    } catch { /* older Android: nothing to ask */ }
+    await syncNative(true);
+    return { ok: true, exactMissing };
+  } catch (e) {
+    console.warn('DayWin native enable failed:', e);
+    return { ok: false, reason: 'Could not turn on notifications on this phone.' };
+  }
+}
+
+export async function openExactAlarmSettings(): Promise<void> {
+  try { await (await lnMod()).LocalNotifications.changeExactNotificationSetting(); } catch { /* ignore */ }
+}
+
+export async function disableNative(): Promise<void> {
+  try {
+    const L = (await lnMod()).LocalNotifications;
+    const pending = await L.getPending();
+    if (pending.notifications.length) await L.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
+    writeSnoozes([]);
+    try { localStorage.removeItem(SIG_KEY); } catch { /* ignore */ }
+  } catch (e) {
+    console.warn('DayWin native disable failed:', e);
+  }
+}
+
+/* ---------- channels and action buttons ---------- */
+let channelsDone = false;
+export async function ensureChannels(): Promise<void> {
+  if (channelsDone) return;
+  try {
+    const L = (await lnMod()).LocalNotifications;
+    await L.createChannel({ id: 'tasks', name: 'Task reminders', description: 'Reminders for your scheduled tasks', importance: 4, visibility: 1, vibration: true, lights: true, lightColor: '#B49DFF' });
+    await L.createChannel({ id: 'water', name: 'Water reminders', description: 'Drink water reminders', importance: 3, visibility: 1, vibration: true });
+    await L.createChannel({ id: 'nudges', name: 'Check-ins', description: 'Gentle check-ins about what is left today', importance: 3, visibility: 1, vibration: false });
+    await L.registerActionTypes({
+      types: [
+        { id: 'TASK', actions: [{ id: 'done', title: 'Done' }, { id: 'snooze', title: 'Snooze 10 min' }] },
+        { id: 'WATER', actions: [{ id: 'done', title: 'Drank it' }, { id: 'snooze', title: 'Snooze 10 min' }] },
+      ],
+    });
+    channelsDone = true;
+  } catch (e) {
+    console.warn('DayWin channels failed:', e);
+  }
+}
+
+/* ---------- sync (serialized + debounced) ---------- */
+let chain: Promise<void> = Promise.resolve();
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+async function runSync(force: boolean): Promise<void> {
+  try {
+    const L = (await lnMod()).LocalNotifications;
+    if (!S.settings.notif) return;
+    const perm = await L.checkPermissions();
+    if (perm.display !== 'granted') return;
+    await ensureChannels();
+    const items = buildItems();
+    const sig = signature(items);
+    const pending = await L.getPending();
+    if (!force && sig === localStorage.getItem(SIG_KEY) && pending.notifications.length === items.length) return;
+    if (pending.notifications.length) await L.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
+    if (items.length) await L.schedule({ notifications: items });
+    try { localStorage.setItem(SIG_KEY, sig); } catch { /* ignore */ }
+  } catch (e) {
+    console.warn('DayWin native sync failed:', e);
+  }
+}
+
+/** Serialized sync. `force` skips the "nothing changed" shortcut. */
+export function syncNative(force = false): Promise<void> {
+  chain = chain.then(() => runSync(force), () => runSync(force));
+  return chain;
+}
+
+/** Debounced request, safe to call on every task change. */
+export function requestSync(): void {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => { timer = null; void syncNative(false); }, 500);
+}
+
+/* ---------- listeners (installed once, at boot) ---------- */
+function openTask(itemId: string, dateKey: string) {
+  try {
+    if (ui.stage !== 'app') A.openws();
+    const valid = /^\d{4}-\d{2}-\d{2}$/.test(dateKey) && !Number.isNaN(parse(dateKey).getTime());
+    A.openday({ v: valid ? dateKey : TK });
+    ui.open = itemId;
+    render();
+  } catch (e) { console.warn('DayWin open task failed:', e); }
+}
+
+async function handleAction(actionId: string, extra: any) {
+  const itemId = String(extra?.itemId || '');
+  const dateKey = String(extra?.dateKey || TK);
+  const kind = String(extra?.kind || 'task_due');
+  if (actionId === 'done') {
+    if (itemId && !isDone(itemId, dateKey) && dateKey <= TK) A.tog({ k: dateKey, id: itemId });
+    toast(kind === 'water' ? 'Glass logged' : 'Marked done');
+    await minimize();
+  } else if (actionId === 'snooze') {
+    await snoozeItemById(itemId, kind, dateKey, 10);
+    toast('Snoozed for 10 minutes');
+    await minimize();
+  } else if (itemId) {
+    openTask(itemId, dateKey);
+  }
+  requestSync();
+}
+
+async function minimize() {
+  try { await new Promise((r) => setTimeout(r, 350)); await (await appMod()).App.minimizeApp(); } catch { /* ignore */ }
+}
+
+let listening = false;
+export async function installNativeListeners(): Promise<void> {
+  if (listening) return;
+  listening = true;
+  try {
+    const L = (await lnMod()).LocalNotifications;
+    await L.addListener('localNotificationActionPerformed', (ev: any) => {
+      try { void handleAction(String(ev.actionId || 'tap'), ev.notification?.extra); } catch (e) { console.warn(e); }
+    });
+    // While DayWin is open the in-app card is the reminder; drop the system copy so it never doubles up.
+    await L.addListener('localNotificationReceived', (n: any) => {
+      try {
+        if (document.visibilityState === 'visible') void L.removeDeliveredNotifications({ notifications: [{ id: n.id } as any] });
+      } catch { /* ignore */ }
+    });
+    const A2 = (await appMod()).App;
+    await A2.addListener('appStateChange', ({ isActive }: { isActive: boolean }) => { if (isActive) requestSync(); });
+  } catch (e) {
+    console.warn('DayWin native listeners failed:', e);
+  }
+}
+
+/* ---------- health panel + test ---------- */
+export async function pendingList(): Promise<{ id: number; title: string; at: string; kind: string }[]> {
+  try {
+    const L = (await lnMod()).LocalNotifications;
+    const p = await L.getPending();
+    return p.notifications
+      .map((n: any) => ({ id: n.id, title: n.title || '', at: n.schedule?.at ? String(n.schedule.at) : '', kind: n.extra?.kind || '' }))
+      .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  } catch { return []; }
+}
+
+export async function fireTest(seconds = 10): Promise<boolean> {
+  try {
+    const L = (await lnMod()).LocalNotifications;
+    await ensureChannels();
+    const p = await L.checkPermissions();
+    if (p.display !== 'granted') return false;
+    await L.schedule({
+      notifications: [{
+        id: hashId('test|' + Date.now()), title: 'DayWin test', body: 'If you can read this, reminders work.',
+        schedule: { at: new Date(Date.now() + seconds * 1000), allowWhileIdle: true },
+        channelId: 'tasks', smallIcon: 'ic_stat_daywin', largeIcon: 'ic_large_daywin', iconColor: '#6C5CE7',
+        extra: { kind: 'test', itemId: '', dateKey: TK },
+      } as any],
+    });
+    return true;
+  } catch { return false; }
+}

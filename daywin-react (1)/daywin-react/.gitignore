@@ -5,3 +5,7 @@ dist
 .env
 .env.local
 .env.*.local
+
+# temporary build files
+scripts/.tmp
+scripts/.tmp/

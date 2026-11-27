@@ -12,6 +12,8 @@ import { toast } from '../lib/toast';
 import { Ic, Badge, PageHead, Sec, Seg, Empty, ToggleRow, LinkRow } from '../components/ui';
 import { Logo } from '../components/graphics';
 import { useState } from 'react';
+import { isNative } from '../lib/native/platform';
+import { NativeHealth, BackupSection } from './NativeSettings';
 
 const ncolor = (c?: string) => 'var(--n-' + (c || 'default') + ')';
 
@@ -489,8 +491,8 @@ export function PageSettings() {
       <p className="sub" style={{ marginBottom: 14 }}>Customise your workspace.</p>
       <div className="lab" style={{ marginTop: 0 }}>Preferences</div>
       <ToggleRow icon="moon" title="Dark Mode" sub="Switch between light and dark" on={S.settings.theme === 'dark'} onClick={() => A.tdark()} />
-      <ToggleRow icon="sparkles" title="Dynamic App Icon" sub="Show live progress rings in the browser tab icon" on={S.settings.dynIcon} onClick={() => A.ticon()} />
-      <LinkRow
+      {!isNative && <ToggleRow icon="sparkles" title="Dynamic App Icon" sub="Show live progress rings in the browser tab icon" on={S.settings.dynIcon} onClick={() => A.ticon()} />}
+      {!isNative && <LinkRow
         icon="download"
         color="var(--lilac)"
         title="Install DayWin"
@@ -502,10 +504,11 @@ export function PageSettings() {
             toast('DayWin is already installed');
           }
         }}
-      />
-      <ToggleRow icon="bell" title="Notifications" sub="In-app reminders, plus browser notifications once you allow them" on={S.settings.notif} onClick={() => A.tnotif()} />
-      {!isStandalone() && chromeOnAndroid() && <p className="sub" style={{ margin: '6px 0 0 2px' }}>Install DayWin to your home screen for DayWin-branded notifications.</p>}
-      {S.settings.notif && <NotificationHealth />}
+      />}
+      <ToggleRow icon="bell" title="Notifications" sub={isNative ? 'Exact reminders on this phone, even when DayWin is closed' : 'In-app reminders, plus browser notifications once you allow them'} on={S.settings.notif} onClick={() => A.tnotif()} />
+      {!isNative && !isStandalone() && chromeOnAndroid() && <p className="sub" style={{ margin: '6px 0 0 2px' }}>Install DayWin to your home screen for DayWin-branded notifications.</p>}
+      {S.settings.notif && (isNative ? <NativeHealth /> : <NotificationHealth />)}
+      <BackupSection />
       <div className="lab">Goal</div>
       <LinkRow icon="coins" color="#0F9D58" title="Income Goal" sub={inr(S.goal.amount) + ' by ' + fdate(S.goal.deadline)} onClick={() => A.add({ v: 'incgoal' })} />
       <LinkRow icon="user" color="#1A73E8" title="Edit Profile" sub={S.profile.name || 'Add your details'} onClick={() => A.page({ v: 'profile' })} />
