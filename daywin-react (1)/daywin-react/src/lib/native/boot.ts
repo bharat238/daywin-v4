@@ -51,6 +51,30 @@ function askOnce(): void {
   }, 2500);
 }
 
+/**
+ * Every launch: if the Reminders switch is ON but Android has never been asked (e.g. settings restored from a
+ * PWA backup, or the first prompt was dismissed), ask now and schedule. Only when the state is still 'prompt',
+ * so a user who said no is never nagged.
+ */
+function ensurePermission(): void {
+  let tries = 0;
+  const t = setInterval(() => {
+    void (async () => {
+      try {
+        if (++tries > 40) { clearInterval(t); return; }
+        const { S, ui } = await import('../core');
+        if (!S.onboarded || ui.stage !== 'app') return;
+        clearInterval(t);
+        if (!S.settings.notif) return;
+        const { permissionState, enableNative, syncNative } = await import('./scheduler');
+        const p = await permissionState();
+        if (p.notifications === 'prompt') await enableNative();
+        else if (p.notifications === 'granted') await syncNative(true);
+      } catch { /* ignore */ }
+    })();
+  }, 2500);
+}
+
 export function initNative(): void {
   if (!isNative) return;
   document.documentElement.classList.add('native');
@@ -77,5 +101,6 @@ export function initNative(): void {
       void syncNative(false);
     } catch { /* ignore */ }
     askOnce();
+    ensurePermission();
   })();
 }
