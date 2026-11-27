@@ -1,5 +1,9 @@
 apply plugin: 'com.android.application'
 
+// Passed by CI as -PversionCode=N -PversionName=X; defaults for local Android Studio builds.
+def dwVersionCode = Integer.parseInt((project.findProperty('versionCode') ?: '1').toString())
+def dwVersionName = (project.findProperty('versionName') ?: '1.0').toString()
+
 android {
     namespace "com.daywin.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +11,8 @@ android {
         applicationId "com.daywin.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode (project.findProperty('versionCode') ?: '1').toInteger()
-        versionName (project.findProperty('versionName') ?: '1.0')
+        versionCode dwVersionCode
+        versionName dwVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
