@@ -4,6 +4,7 @@ import { A } from '../lib/actions';
 import { submitLogin } from '../lib/forms';
 import { Ic, Badge } from '../components/ui';
 import { Logo } from '../components/graphics';
+import { isNative } from '../lib/native/platform';
 
 const FEATS: [string, string, string, string][] = [
   ['calendar', '#1A73E8', 'Daily Task Tracker', 'Build a powerful daily routine with your own custom schedule. Track every task, habit and water intake.'],
@@ -32,7 +33,7 @@ export function Landing() {
         ) : (
           <button className="btn block" onClick={() => A.wiz()}>Get started</button>
         )}
-        {(!S.onboarded || S.demo) && (
+        {!isNative && (!S.onboarded || S.demo) && (
           <button className="btn ghost block" onClick={() => A.demo()}>{S.demo ? 'Reload demo data' : 'Continue in Demo Mode'}</button>
         )}
         {!S.onboarded && (
@@ -58,7 +59,7 @@ export function Login() {
         {ui.err && <div className="err" role="alert">{ui.err}</div>}
         <button className="btn block" type="submit" style={{ marginTop: 20 }}>Continue</button>
       </form>
-      <button className="btn ghost block" onClick={() => A.demo()} style={{ marginTop: 10 }}>Continue in Demo Mode</button>
+      {!isNative && <button className="btn ghost block" onClick={() => A.demo()} style={{ marginTop: 10 }}>Continue in Demo Mode</button>}
       <button className="btn block" onClick={() => A.landing()} style={{ background: 'transparent', color: 'var(--muted)', marginTop: 6 }}>Back</button>
     </div>
   );

@@ -14,6 +14,10 @@
  */
 import { S, TK, dk, tasksFor, waterFor, isDone, parse, addDays } from '../core';
 import { planForWindow, clip } from './plan';
+import { isNative } from '../native/platform';
+
+/** On the Android app reminders are scheduled on the phone (src/lib/native/scheduler.ts), not mirrored to a server. */
+const native = () => import('../native/scheduler');
 
 type Row = Record<string, any>;
 
@@ -106,6 +110,7 @@ async function pruneStale(sb: any, userId: string, dateKey: string, covered: Set
 
 /** Debounced, serialized instant sync. Call this immediately on task/settings changes. */
 export function triggerSync(): void {
+  if (isNative) { void native().then((m) => m.requestSync()); return; }
   if (syncTimeout !== null) clearTimeout(syncTimeout);
   syncTimeout = setTimeout(() => {
     syncTimeout = null;
@@ -115,6 +120,7 @@ export function triggerSync(): void {
 
 /** Flush pending sync immediately using keepalive fetch (for pagehide/visibilitychange). */
 export async function flushPendingSync(): Promise<void> {
+  if (isNative) return;
   if (syncTimeout !== null) {
     clearTimeout(syncTimeout);
     syncTimeout = null;
@@ -179,6 +185,7 @@ export async function flushPendingSync(): Promise<void> {
 
 /** Plan reminders for a 7-day window. Called on launch, on every tick (date roll-over or plan change) and after toggling. */
 export async function syncReminders(force = false): Promise<void> {
+  if (isNative) { try { const m = await native(); await m.syncNative(force); } catch { /* ignore */ } return; }
   if (!S.settings.notif) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   if (running) return;
@@ -256,6 +263,7 @@ export function reminderTick(): void {
 
 /** Follow `S.settings.notif`: `enabled` gates delivery in `claim_due_reminders`. */
 export async function setRemindersEnabled(on: boolean): Promise<void> {
+  if (isNative) { try { const m = await native(); if (on) await m.syncNative(true); else await m.disableNative(); } catch { /* ignore */ } return; }
   try {
     const { sb, ensureUser } = await import('./supabase');
     const userId = await ensureUser();
@@ -281,6 +289,7 @@ export async function setRemindersEnabled(on: boolean): Promise<void> {
  */
 export async function snoozeReminder(itemId: string, kind: string, minutes = 10): Promise<void> {
   if (!S.settings.notif || !itemId || !kind) return;
+  if (isNative) { try { const m = await native(); await m.snoozeItemById(itemId, kind, TK, minutes); } catch { /* ignore */ } return; }
   try {
     const { sb, ensureUser } = await import('./supabase');
     const userId = await ensureUser();
@@ -296,6 +305,7 @@ export async function snoozeReminder(itemId: string, kind: string, minutes = 10)
 
 /** Record or clear one completion so the server cancels (or restores) its reminder. */
 export async function syncTaskDone(itemId: string, dateKey: string, done: boolean): Promise<void> {
+  if (isNative) return;
   if (!S.settings.notif || !itemId || !dateKey || dateKey > TK) return;
   try {
     const { sb, ensureUser } = await import('./supabase');

@@ -6,6 +6,8 @@ import { toast } from './toast';
 import { showReminderCard } from './notifcard';
 import { enablePush, disablePush } from './notif/push';
 import { triggerSync } from './notif/reminders';
+import { hapticTick, hapticSuccess } from './native/haptics';
+import { isNative } from './native/platform';
 import { setRemindersEnabled, syncTaskDone } from './notif/reminders';
 
 type D = Record<string, any>;
@@ -44,11 +46,13 @@ export const A: Record<string, (d?: D) => void> = {
     if (done) o[d!.id] = 1; else delete o[d!.id];
     const st = dayStats(d!.k);
     commit();
+    hapticTick();
     // `task_done` is what cancels an un-fired reminder server-side.
     void syncTaskDone(d!.id, d!.k, done);
     triggerSync();
     // The last task of the day gets the celebration card (confetti, no buttons) instead of a toast.
     if (st.n && st.pct === 100 && done && !/^s?w\d/.test(d!.id)) {
+      hapticSuccess();
       showReminderCard({ id: 'perfect-' + d!.k, kind: 'celebrate', title: 'Perfect day', meta: 'Every task done', cat: 'Other', icon: 'trophy', celebrate: true });
     }
   },
@@ -119,7 +123,10 @@ export const A: Record<string, (d?: D) => void> = {
       // Turning reminders on also asks the browser for permission, registers Web Push and
       // initialises the server-side notification preferences plus today's reminders.
       commit('Reminders on');
-      void enablePush().then((r) => { if (!r.ok && r.reason) toast(r.reason); });
+      void enablePush().then((r) => {
+        if (r.reason) toast(r.reason);
+        if (!r.ok && isNative) { S.settings.notif = false; commit(); }
+      });
       void setRemindersEnabled(true);
     } else {
       commit('Reminders off');
@@ -141,6 +148,7 @@ export const A: Record<string, (d?: D) => void> = {
   login() { ui.stage = 'login'; ui.err = ''; render(); },
   openws() { ui.stage = 'app'; ui.tab = 'today'; ui.page = ''; render(); },
   demo() {
+    if (isNative) return;
     setS(seedDemo()); ui.stage = 'app'; ui.tab = 'today'; ui.page = ''; ui.sel = TK; ui.weekStart = sow(TODAY);
     applyTheme(); save(); render();
   },

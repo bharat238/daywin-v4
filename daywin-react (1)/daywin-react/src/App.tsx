@@ -11,6 +11,7 @@ import Layer from './components/Sheet';
 import InstallPrompt from './components/InstallPrompt';
 import NotifCard from './components/NotifCard';
 import { pwaManager } from './lib/pwa';
+import { isNative } from './lib/native/platform';
 import { syncPushSubscription } from './lib/notif/push';
 import { syncReminders, reminderTick, triggerSync, flushPendingSync } from './lib/notif/reminders';
 import { Landing, Login, Wizard } from './views/Onboarding';
@@ -64,7 +65,7 @@ function openFromLink() {
  * Best effort, silent on failure, never prompts.
  */
 async function applyPendingActions() {
-  if (!S.settings.notif || ui.stage !== 'app') return;
+  if (isNative || !S.settings.notif || ui.stage !== 'app') return;
 
   try {
     const { sb, ensureUser } = await import('./lib/notif/supabase');
@@ -202,7 +203,7 @@ export default function App() {
     const onResize = () => { navInit.current = false; placeBub(ui.page ? 'more' : ui.tab); };
     window.addEventListener('resize', onResize);
     const t1 = setInterval(timerTick, 500), t2 = setInterval(() => { remind(); reminderTick(); }, 20000);
-    const offPwa = pwaManager.init();
+    const offPwa = isNative ? undefined : pwaManager.init();
     // A notification tap lands here as ./?open=task:<id>&d=<date>; honour it once.
     openFromLink();
     // Reminders already on: re-save the push subscription and plan today's reminders so a run
@@ -242,7 +243,7 @@ export default function App() {
         </button>
       </nav>
       <Layer />
-      <InstallPrompt />
+      {!isNative && <InstallPrompt />}
       <NotifCard />
       <div id="toast" className="toast" role="status" hidden={!toastState.visible}>{toastState.msg}</div>
     </div>

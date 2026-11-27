@@ -202,14 +202,15 @@ export function planForDate(
 /**
  * Plan reminders for a 7-day window (today + next 6 days).
  *
- * Returns: object with all rows (capped at 250), counts per kind, and covered set
+ * Returns: object with all rows (capped at maxRows, default 250, earliest first), counts per kind, and covered set
  */
 export function planForWindow(
   userId: string,
   prefs: Row,
   dateKey: string,
   nowMs: number,
-  existingRowsByDate: Map<string, Row[]>
+  existingRowsByDate: Map<string, Row[]>,
+  maxRows = 250
 ): { rows: Row[]; counts: Record<string, number>; covered: Set<string> } {
   const allRows: Row[] = [];
   const covered = new Set<string>();
@@ -226,17 +227,17 @@ export function planForWindow(
     });
   }
 
-  // Cap at 250 rows, earliest first, task_due before water before nudge
-  const kindOrder = { task_due: 0, task_lead: 1, water: 2, nudge: 3 };
+  // Cap by TIME (earliest first) so only the far end of the window is dropped. The old cap sorted by kind
+  // first, which threw away every nudge and the later water reminders once a 7-day plan exceeded the cap.
+  const kindOrder: Record<string, number> = { task_due: 0, task_lead: 1, nudge: 2, water: 3 };
   allRows.sort((a, b) => {
-    const aKind = kindOrder[a.kind] ?? 99;
-    const bKind = kindOrder[b.kind] ?? 99;
-    if (aKind !== bKind) return aKind - bKind;
-    return new Date(a.fire_at).getTime() - new Date(b.fire_at).getTime();
+    const dt = new Date(a.fire_at).getTime() - new Date(b.fire_at).getTime();
+    if (dt !== 0) return dt;
+    return (kindOrder[a.kind] ?? 99) - (kindOrder[b.kind] ?? 99);
   });
 
   return {
-    rows: allRows.slice(0, 250),
+    rows: allRows.slice(0, maxRows),
     counts,
     covered,
   };

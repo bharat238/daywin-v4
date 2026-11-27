@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DayWin</string>
+    <string name="title_activity_main">DayWin</string>
+    <string name="package_name">com.daywin.app</string>
+    <string name="custom_url_scheme">com.daywin.app</string>
+</resources>

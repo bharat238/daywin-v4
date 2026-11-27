@@ -12,6 +12,8 @@
 //  .env must not break start-up.
 // ============================================================================
 
+import { isNative } from '../native/platform';
+
 const VAPID_PUBLIC_KEY = String(import.meta.env.VITE_VAPID_PUBLIC_KEY ?? '').trim();
 
 export interface PushResult {
@@ -81,6 +83,12 @@ async function store(sub: PushSubscription): Promise<void> {
  * push_subscriptions owner policy checks against.
  */
 export async function enablePush(): Promise<PushResult> {
+  if (isNative) {
+    const { enableNative, openExactAlarmSettings } = await import('../native/scheduler');
+    const r = await enableNative();
+    if (r.ok && r.exactMissing) { void openExactAlarmSettings(); return { ok: true, reason: 'Allow "Alarms & reminders" for DayWin so reminders arrive on time.' }; }
+    return { ok: r.ok, reason: r.reason };
+  }
   if (!pushSupported()) return { ok: false, reason: 'This browser does not support notifications.' };
   if (!pushConfigured()) return { ok: false, reason: 'Notifications are not configured for this build.' };
 
@@ -114,6 +122,7 @@ export async function enablePush(): Promise<PushResult> {
 
 /** Drop both the browser subscription and the stored row. Never throws. */
 export async function disablePush(): Promise<void> {
+  if (isNative) { const { disableNative } = await import('../native/scheduler'); await disableNative(); return; }
   try {
     const reg = await worker();
     const sub = reg ? await reg.pushManager.getSubscription() : null;
@@ -135,6 +144,7 @@ export async function disablePush(): Promise<void> {
  * it stays silent on failure.
  */
 export async function syncPushSubscription(): Promise<void> {
+  if (isNative) return;
   if (!pushSupported() || !pushConfigured()) return;
   if (Notification.permission !== 'granted') return;
   try {

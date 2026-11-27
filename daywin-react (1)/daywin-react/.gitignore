@@ -8,3 +8,4 @@ dist
 
 # temporary build files
 scripts/.tmp
+scripts/.tmp/
