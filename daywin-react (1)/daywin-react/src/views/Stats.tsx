@@ -6,7 +6,7 @@ import {
 import { A } from '../lib/actions';
 import { Ic, Seg, Sec } from '../components/ui';
 import { SegRing } from '../components/graphics';
-import { reality } from '../lib/insights';
+import { reality, heatmap, HEAT_DAYS } from '../lib/insights';
 
 function heatLevel(v: number | null) { return v == null ? 'out' : v >= 1 ? 'l4' : v >= 0.7 ? 'l3' : v >= 0.4 ? 'l2' : v > 0 ? 'l1' : ''; }
 
@@ -239,6 +239,33 @@ function Bar({ p, color }: { p: number; color: string }) {
   return <div className="tr2"><i style={{ width: Math.max(p, 2) + '%', background: color }} /></div>;
 }
 
+/** Green = you tick it, red = you miss it, grey = nothing planned. Rows are hours of the day, columns weekdays. */
+function RealityHeat() {
+  const h = heatmap(60);
+  if (h.total < 10) return null;
+  const col = (p: number | null) => (p == null ? 'transparent' : `color-mix(in srgb, ${p >= 50 ? '#0F9D58' : '#EA4335'} ${Math.round(Math.abs(p - 50) * 1.6 + 20)}%, var(--cell-off, #E8E8EF))`);
+  return (
+    <>
+      <div className="sec"><h2>Win / miss map</h2><span className="lnk">Last 60 days</span></div>
+      <div className="hmcard rheat">
+        <div className="rh-grid" role="img" aria-label="Heat map of done versus missed tasks by hour of day and weekday">
+          <span />
+          {HEAT_DAYS.map((d) => <b key={d}>{d}</b>)}
+          {h.rows.map((r) => (
+            <Fragment key={r.band}>
+              <em>{r.band}h</em>
+              {r.cells.map((c, i) => (
+                <i key={i} title={c.n ? `${c.d} of ${c.n} done` : 'nothing planned'} style={{ background: col(c.p) }}>{c.p == null ? '' : c.p}</i>
+              ))}
+            </Fragment>
+          ))}
+        </div>
+        <div className="rh-legend"><span><i style={{ background: '#EA4335' }} />Mostly missed</span><span><i style={{ background: '#0F9D58' }} />Mostly done</span><span><i style={{ background: 'var(--cell-off, #E8E8EF)' }} />Empty = nothing planned</span></div>
+      </div>
+    </>
+  );
+}
+
 function StatReality() {
   const r = reality(30);
   if (r.total.n < 5) {
@@ -278,6 +305,7 @@ function StatReality() {
           <Bar p={c.p} color={tone(c.p)} />
         </div>
       ))}
+      <RealityHeat />
       <div className="sec"><h2>Time of day</h2><span className="lnk">When you deliver</span></div>
       {r.parts.map((c) => (
         <div className="bk" key={c.name}>

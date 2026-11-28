@@ -140,3 +140,31 @@ export function reality(days = 30): Reality {
 
   return { days, total: cur.tot, prev: prev.tot, cats, skipped, parts, weekdays, saidNo, moneyDays, strong, weak };
 }
+
+/** Time-of-day x weekday grid of done vs missed over the last `days` days (Mon..Sun columns). */
+export const HEAT_BANDS: [string, number, number][] = [
+  ['5-8', 5 * 60, 8 * 60], ['8-11', 8 * 60, 11 * 60], ['11-14', 11 * 60, 14 * 60],
+  ['14-17', 14 * 60, 17 * 60], ['17-20', 17 * 60, 20 * 60], ['20-23', 20 * 60, 23 * 60], ['23-5', -1, -1],
+];
+export const HEAT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function heatmap(days = 60): { rows: { band: string; cells: { n: number; d: number; p: number | null }[] }[]; total: number } {
+  const first = Object.keys(S.done || {}).sort()[0] || '9999-99-99';
+  const nowMs = Date.now();
+  const grid = HEAT_BANDS.map(() => HEAT_DAYS.map(() => ({ n: 0, d: 0 })));
+  let total = 0;
+  for (let i = 0; i < days; i++) {
+    const day = addDays(TODAY, -i), k = dk(day);
+    if (k < first) continue;
+    const col = (day.getDay() + 6) % 7;
+    for (const t of tasksFor(k)) {
+      if (t.cat === 'Water' || !settled(k, t, nowMs)) continue;
+      const m = tmin(t.time);
+      let r = HEAT_BANDS.findIndex((b) => b[1] >= 0 && m >= b[1] && m < b[2]);
+      if (r < 0) r = HEAT_BANDS.length - 1;
+      grid[r][col].n++; total++;
+      if (isDone(t.id, k)) grid[r][col].d++;
+    }
+  }
+  return { total, rows: grid.map((cells, i) => ({ band: HEAT_BANDS[i][0], cells: cells.map((c) => ({ n: c.n, d: c.d, p: c.n ? pc(c.d, c.n) : null })) })) };
+}
