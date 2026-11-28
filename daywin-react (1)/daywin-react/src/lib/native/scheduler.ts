@@ -9,7 +9,7 @@
  * water and nudges only, never to tasks. Capacitor plugins are imported lazily and every call is guarded, so
  * a failure can never break the app.
  */
-import { S, TK, CC, ui, isDone, tasksFor, waterFor, dk, parse, addDays, tmin, to24 } from '../core';
+import { S, TK, CC, ui, lastRem, isDone, tasksFor, waterFor, dk, parse, addDays, tmin, to24 } from '../core';
 import { A } from '../actions';
 import { render, commit } from '../store';
 import { durMin } from '../insights';
@@ -419,10 +419,14 @@ export async function installNativeListeners(): Promise<void> {
     await L.addListener('localNotificationActionPerformed', (ev: any) => {
       try { void handleAction(String(ev.actionId || 'tap'), ev.notification?.extra); } catch (e) { console.warn(e); }
     });
-    // While DayWin is open the in-app card is the reminder; drop the system copy so it never doubles up.
+    // While DayWin is open the in-app card is the reminder, so drop the system copy to avoid a double. Only when the
+    // card really was shown for THIS item (due tasks and water at their exact minute). Lead, check-in, money and
+    // nudge notifications have no in-app card: removing them would make them vanish when the app is open.
     await L.addListener('localNotificationReceived', (n: any) => {
       try {
-        if (document.visibilityState === 'visible') void L.removeDeliveredNotifications({ notifications: [{ id: n.id } as any] });
+        const x = n?.extra || {};
+        const hasCard = (x.kind === 'task_due' || x.kind === 'water') && x.itemId && String(lastRem).indexOf(String(x.itemId)) === 0;
+        if (document.visibilityState === 'visible' && hasCard) void L.removeDeliveredNotifications({ notifications: [{ id: n.id } as any] });
       } catch { /* ignore */ }
     });
     const A2 = (await appMod()).App;
