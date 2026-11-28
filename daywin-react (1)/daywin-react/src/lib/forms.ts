@@ -2,6 +2,7 @@ import { S, ui, TK, TODAY, dk, addDays, sow, parse, uid, to12, isCustom } from '
 import { render, commit } from './store';
 import { toast } from './toast';
 import { triggerSync } from './notif/reminders';
+import { isLocked } from './insights';
 
 const g = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 
@@ -45,6 +46,7 @@ export function submitSheet(f: FormData) {
     const obj: any = { id: '', time, label: title, cat: g(f, 'f-cat') || 'Personal', icon: sh.icon || (prev ? prev.icon : '') || 'star', dur: g(f, 'f-dur') || '30m', group: g(f, 'f-group'), note: g(f, 'f-note') };
     if (t === 'task') {
       const dkey = g(f, 'f-date') || ui.sel;
+      if (isLocked(dkey, obj)) return fail('Strict mode: that time has already passed, so the task would be locked as missed.');
       obj.id = 'x' + uid();
       (S.extras[dkey] = S.extras[dkey] || []).push(obj);
       ui.sel = dkey; ui.weekStart = sow(parse(dkey)); ui.tab = 'today'; ui.page = '';

@@ -3,7 +3,7 @@
  * A task counts as missed when its day (or its time window today) is over and it was never marked done.
  * Nothing is ever auto-marked done: the data must show reality.
  */
-import { S, TK, TODAY, CATS, tasksFor, isDone, dk, addDays, tmin, moneyStats } from './core';
+import { S, TK, TODAY, CATS, tasksFor, isDone, dk, addDays, tmin, parse, moneyStats } from './core';
 
 export interface Bucket { n: number; d: number; p: number }
 export interface Reality {
@@ -32,15 +32,41 @@ export function durMin(dur: any): number {
   return /^h/i.test(m[2] || '') ? Math.round(v * 60) : Math.round(v);
 }
 
-/** Has this task's window already ended, so a missing tick means "missed"? */
-function settled(k: string, time: string, nowMin: number): boolean {
-  if (k < TK) return true;
-  if (k > TK) return false;
-  const t = tmin(time);
-  return t !== 9999 && t + 60 <= nowMin;
+export const GRACE_MIN = 30;
+
+/** Minutes a task is expected to take: its duration, at least 30 and at most 3 hours. */
+export function windowMin(t: any): number {
+  return Math.min(180, Math.max(30, durMin(t && t.dur)));
 }
 
-function window(from: number, to: number, nowMin: number) {
+/** Strict mode: once a task's window plus a short grace has passed untouched, it is locked as MISSED. On by default. */
+export const strictOn = (): boolean => S.settings.strict !== false;
+
+/** Epoch ms when this task locks (start + duration + grace), or null for tasks with no real time (water, untimed). */
+export function lockAtMs(k: string, t: any): number | null {
+  if (!t || t.cat === 'Water') return null;
+  const m = tmin(t.time);
+  if (m === 9999) return null;
+  const d = parse(k);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, m + windowMin(t) + GRACE_MIN, 0, 0).getTime();
+}
+
+/** Locked = strict mode on, window over, and never ticked. Locked tasks count as missed and cannot be ticked. */
+export function isLocked(k: string, t: any): boolean {
+  if (!strictOn() || isDone(t.id, k)) return false;
+  const at = lockAtMs(k, t);
+  return at !== null && Date.now() >= at;
+}
+
+/** Has this task's window already ended, so a missing tick means "missed"? */
+function settled(k: string, t: any, nowMs: number): boolean {
+  if (k < TK) return true;
+  if (k > TK) return false;
+  const at = lockAtMs(k, t);
+  return at !== null && at <= nowMs;
+}
+
+function window(from: number, to: number, nowMs: number) {
   const tot: Bucket = { n: 0, d: 0, p: 0 };
   const cat: Record<string, Bucket> = {}, part: Record<string, Bucket> = {}, wd: Record<string, Bucket> = {}, byLabel: Record<string, { label: string; cat: string; n: number; d: number }> = {};
   const add = (o: Record<string, Bucket>, key: string, done: boolean) => { const b = o[key] || (o[key] = { n: 0, d: 0, p: 0 }); b.n++; if (done) b.d++; };
@@ -49,7 +75,7 @@ function window(from: number, to: number, nowMin: number) {
     const day = addDays(TODAY, -i), k = dk(day);
     if (k < first) continue;
     for (const t of tasksFor(k)) {
-      if (t.cat === 'Water' || !settled(k, t.time, nowMin)) continue;
+      if (t.cat === 'Water' || !settled(k, t, nowMs)) continue;
       const done = isDone(t.id, k), m = tmin(t.time);
       tot.n++; if (done) tot.d++;
       add(cat, t.cat || 'Other', done);
@@ -66,12 +92,12 @@ function window(from: number, to: number, nowMin: number) {
 }
 
 export function reality(days = 30): Reality {
-  const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
-  const cur = window(0, days, nowMin), prev = window(days, days * 2, 1440);
+  const nowMs = Date.now();
+  const cur = window(0, days, nowMs), prev = window(days, days * 2, nowMs);
   const fin = (o: Record<string, Bucket>, names: string[]) => names.filter((x) => o[x]).map((x) => ({ name: x, n: o[x].n, d: o[x].d, p: pc(o[x].d, o[x].n) }));
   const cats = fin(cur.cat, CATS.concat(['Other'])).sort((a, b) => b.p - a.p);
   const parts = fin(cur.part, PARTS.map((x) => x[0]));
-  const weekdays = fin(cur.wd, DOW);
+  const weekdays = fin(cur.wd, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
   const skipped = Object.keys(cur.byLabel).map((k) => cur.byLabel[k]).filter((e) => e.n >= 3)
     .map((e) => ({ ...e, miss: e.n - e.d })).filter((e) => e.miss >= 2 && e.d / e.n < 0.6)
     .sort((a, b) => b.miss - a.miss).slice(0, 5);
@@ -113,4 +139,32 @@ export function reality(days = 30): Reality {
   }
 
   return { days, total: cur.tot, prev: prev.tot, cats, skipped, parts, weekdays, saidNo, moneyDays, strong, weak };
+}
+
+/** Time-of-day x weekday grid of done vs missed over the last `days` days (Mon..Sun columns). */
+export const HEAT_BANDS: [string, number, number][] = [
+  ['5-8', 5 * 60, 8 * 60], ['8-11', 8 * 60, 11 * 60], ['11-14', 11 * 60, 14 * 60],
+  ['14-17', 14 * 60, 17 * 60], ['17-20', 17 * 60, 20 * 60], ['20-23', 20 * 60, 23 * 60], ['23-5', -1, -1],
+];
+export const HEAT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function heatmap(days = 60): { rows: { band: string; cells: { n: number; d: number; p: number | null }[] }[]; total: number } {
+  const first = Object.keys(S.done || {}).sort()[0] || '9999-99-99';
+  const nowMs = Date.now();
+  const grid = HEAT_BANDS.map(() => HEAT_DAYS.map(() => ({ n: 0, d: 0 })));
+  let total = 0;
+  for (let i = 0; i < days; i++) {
+    const day = addDays(TODAY, -i), k = dk(day);
+    if (k < first) continue;
+    const col = (day.getDay() + 6) % 7;
+    for (const t of tasksFor(k)) {
+      if (t.cat === 'Water' || !settled(k, t, nowMs)) continue;
+      const m = tmin(t.time);
+      let r = HEAT_BANDS.findIndex((b) => b[1] >= 0 && m >= b[1] && m < b[2]);
+      if (r < 0) r = HEAT_BANDS.length - 1;
+      grid[r][col].n++; total++;
+      if (isDone(t.id, k)) grid[r][col].d++;
+    }
+  }
+  return { total, rows: grid.map((cells, i) => ({ band: HEAT_BANDS[i][0], cells: cells.map((c) => ({ n: c.n, d: c.d, p: c.n ? pc(c.d, c.n) : null })) })) };
 }

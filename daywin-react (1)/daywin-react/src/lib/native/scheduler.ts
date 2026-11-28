@@ -12,7 +12,7 @@
 import { S, TK, CC, ui, isDone, tasksFor, waterFor, dk, parse, addDays, tmin, to24 } from '../core';
 import { A } from '../actions';
 import { render, commit } from '../store';
-import { durMin } from '../insights';
+import { windowMin, isLocked } from '../insights';
 import { toast } from '../toast';
 import { planForWindow, type Row } from '../notif/plan';
 
@@ -182,8 +182,8 @@ function checkinItems(nowMs: number): Item[] {
     const k = dk(addDays(parse(today), i));
     for (const t of tasksFor(k)) {
       if (t.cat === 'Water' || tmin(t.time) === 9999) continue;
-      if (isDone(t.id, k) || isChecked(t.id, k)) continue;
-      const wait = Math.min(60, Math.max(30, durMin(t.dur)));   // end of the task, 30 to 60 minutes after it starts
+      if (isDone(t.id, k) || isChecked(t.id, k) || isLocked(k, t)) continue;
+      const wait = windowMin(t);   // end of the task window: its duration, between 30 minutes and 3 hours
       const fire = at(k, to24(t.time)) + wait * 60000;
       if (fire <= nowMs + 5000) continue;
       const label = String(t.label).slice(0, 40);

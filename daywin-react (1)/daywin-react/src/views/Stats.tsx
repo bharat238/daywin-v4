@@ -6,7 +6,7 @@ import {
 import { A } from '../lib/actions';
 import { Ic, Seg, Sec } from '../components/ui';
 import { SegRing } from '../components/graphics';
-import { reality } from '../lib/insights';
+import { reality, heatmap, HEAT_DAYS } from '../lib/insights';
 
 function heatLevel(v: number | null) { return v == null ? 'out' : v >= 1 ? 'l4' : v >= 0.7 ? 'l3' : v >= 0.4 ? 'l2' : v > 0 ? 'l1' : ''; }
 
@@ -235,8 +235,39 @@ function StatOverall() {
   );
 }
 
-function Bar({ p, color }: { p: number; color: string }) {
-  return <div className="tr2"><i style={{ width: Math.max(p, 2) + '%', background: color }} /></div>;
+function Bar({ p }: { p: number; good?: number }) {
+  return <div className="tr2"><i style={{ width: Math.max(p, 2) + '%' }} /></div>;
+}
+
+/** Green = you tick it, red = you miss it, grey = nothing planned. Rows are hours of the day, columns weekdays. */
+function RealityHeat() {
+  const h = heatmap(60);
+  if (h.total < 10) return null;
+  // Red fades out as you do more; from 40% it turns green and gets brighter. No grey, yellow, orange or dark green.
+  const RED = '#E5484D', GREEN = '#3FBF63', OFF = 'var(--cell-off, #E8E8EF)';
+  const mix = (c: string, pct: number) => `color-mix(in srgb, ${c} ${pct}%, ${OFF})`;
+  const STEPS = [mix(RED, 100), mix(RED, 72), mix(RED, 48), mix(RED, 26), mix(GREEN, 30), mix(GREEN, 52), mix(GREEN, 76), mix(GREEN, 100)];
+  const col = (p: number | null) => (p == null ? 'transparent' : STEPS[p < 10 ? 0 : p < 20 ? 1 : p < 30 ? 2 : p < 40 ? 3 : p < 55 ? 4 : p < 70 ? 5 : p < 85 ? 6 : 7]);
+  return (
+    <>
+      <div className="sec"><h2>Done map</h2><span className="lnk">Last 60 days</span></div>
+      <div className="hmcard rheat">
+        <div className="rh-grid" role="img" aria-label="Heat map of done versus missed tasks by hour of day and weekday">
+          <span />
+          {HEAT_DAYS.map((d) => <b key={d}>{d}</b>)}
+          {h.rows.map((r) => (
+            <Fragment key={r.band}>
+              <em>{r.band}h</em>
+              {r.cells.map((c, i) => (
+                <i key={i} title={c.n ? `${c.d} of ${c.n} done` : 'nothing planned'} style={{ background: col(c.p) }}>{c.p == null ? '' : c.p}</i>
+              ))}
+            </Fragment>
+          ))}
+        </div>
+        <div className="rh-legend rh-scale"><span>More missed</span>{STEPS.map((c, i) => <i key={i} style={{ background: c }} />)}<span>More done</span><span style={{ marginLeft: 'auto' }}>Blank = nothing planned</span></div>
+      </div>
+    </>
+  );
 }
 
 function StatReality() {
@@ -244,15 +275,14 @@ function StatReality() {
   if (r.total.n < 5) {
     return <div className="alert" style={{ marginTop: 16 }}><span>Not enough history yet. Tick what you finish for a few days and your honest strengths and weak spots will show up here.</span></div>;
   }
-  const tone = (p: number) => (p >= 70 ? '#0F9D58' : p >= 45 ? '#E8710A' : '#EA4335');
   return (
     <>
       <div className="sec" style={{ marginTop: 16 }}><h2>Reality check</h2><span className="lnk">Last 30 days</span></div>
       <div className="tiles2">
-        <div className="stat"><small>Tasks finished</small><b style={{ color: tone(r.total.p) }}>{r.total.p}%</b><small>{r.total.d} of {r.total.n}</small></div>
+        <div className="stat"><small>Tasks finished</small><b>{r.total.p}%</b><small>{r.total.d} of {r.total.n}</small></div>
         <div className="stat"><small>Not finished</small><b>{r.total.n - r.total.d}</b><small>{r.saidNo ? r.saidNo + ' you owned up to' : 'unticked = not done'}</small></div>
       </div>
-      <div className="alert good" style={{ display: 'block' }}>
+      <div className="alert good" style={{ display: 'block', marginBottom: 14 }}>
         <b style={{ display: 'block', marginBottom: 6 }}>Where you are strong</b>
         {r.strong.length ? r.strong.map((t, i) => <div key={i} style={{ padding: '3px 0' }}>• {t}</div>) : <div>Nothing stands out yet. Build one habit you do every day.</div>}
       </div>
@@ -265,8 +295,8 @@ function StatReality() {
           <div className="sec"><h2>Most skipped</h2><span className="lnk">Repeating tasks</span></div>
           {r.skipped.map((s) => (
             <div className="bk" key={s.label}>
-              <div className="h"><span style={{ color: (CC as any)[s.cat] }}>{s.label}</span><em>missed {s.miss} of {s.n}</em></div>
-              <Bar p={Math.round((s.miss / s.n) * 100)} color="#EA4335" />
+              <div className="h"><span>{s.label}</span><em>missed {s.miss} of {s.n}</em></div>
+              <Bar p={Math.round((s.miss / s.n) * 100)} good={100 - Math.round((s.miss / s.n) * 100)} />
             </div>
           ))}
         </>
@@ -274,22 +304,23 @@ function StatReality() {
       <div className="sec"><h2>By category</h2><span className="lnk">Done rate</span></div>
       {r.cats.map((c) => (
         <div className="bk" key={c.name}>
-          <div className="h"><span style={{ color: (CC as any)[c.name] }}>{c.name}</span><em>{c.p}% · {c.d}/{c.n}</em></div>
-          <Bar p={c.p} color={tone(c.p)} />
+          <div className="h"><span>{c.name}</span><em>{c.p}% · {c.d}/{c.n}</em></div>
+          <Bar p={c.p} />
         </div>
       ))}
+      <RealityHeat />
       <div className="sec"><h2>Time of day</h2><span className="lnk">When you deliver</span></div>
       {r.parts.map((c) => (
         <div className="bk" key={c.name}>
           <div className="h"><span>{c.name}</span><em>{c.p}% · {c.d}/{c.n}</em></div>
-          <Bar p={c.p} color={tone(c.p)} />
+          <Bar p={c.p} />
         </div>
       ))}
       <div className="sec"><h2>Day of week</h2><span className="lnk">Done rate</span></div>
       <div className="bars" style={{ height: 130 }}>
         {r.weekdays.map((c) => (
           <div className="c" key={c.name}>
-            <div className="tr" role="img" aria-label={`${c.name} ${c.p}%`}><i style={{ height: Math.max(c.p, 3) + '%', background: tone(c.p) }} /></div>
+            <div className="tr" role="img" aria-label={`${c.name} ${c.p}%`}><i style={{ height: Math.max(c.p, 3) + '%', background: 'var(--heat)' }} /></div>
             <small style={{ color: 'var(--ink)', fontWeight: 600 }}>{c.p}%</small>
             <span>{c.name}</span>
           </div>

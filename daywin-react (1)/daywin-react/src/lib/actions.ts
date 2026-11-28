@@ -9,6 +9,7 @@ import { triggerSync } from './notif/reminders';
 import { hapticTick, hapticSuccess } from './native/haptics';
 import { isNative } from './native/platform';
 import { setRemindersEnabled, syncTaskDone } from './notif/reminders';
+import { isLocked, strictOn, lockAtMs } from './insights';
 
 type D = Record<string, any>;
 
@@ -43,6 +44,15 @@ export const A: Record<string, (d?: D) => void> = {
     if (d!.k > TK) return;
     const o = S.done[d!.k] || (S.done[d!.k] = {});
     const done = !o[d!.id];
+    if (done) {
+      // Strict mode: a task whose time window is over can no longer be ticked. Unticking is always allowed.
+      const task = tasksFor(d!.k).filter((x: any) => x.id === d!.id)[0];
+      if (task && isLocked(d!.k, task)) { toast('Locked: this task was missed, its time is over.'); return; }
+    } else if (strictOn()) {
+      // Unticking after the window is over would lock the task as missed for good: make sure it is not a slip.
+      const task = tasksFor(d!.k).filter((x: any) => x.id === d!.id)[0], at = task ? lockAtMs(d!.k, task) : null;
+      if (at !== null && Date.now() >= at && typeof window !== 'undefined' && !window.confirm('Untick this task? Its time is over, so it will be locked as missed.')) return;
+    }
     if (done) o[d!.id] = 1; else delete o[d!.id];
     const st = dayStats(d!.k);
     commit();
@@ -135,6 +145,7 @@ export const A: Record<string, (d?: D) => void> = {
     }
     triggerSync();
   },
+  tstrict() { S.settings.strict = S.settings.strict === false; commit(); toast(S.settings.strict === false ? 'Strict mode off: missed tasks can be ticked' : 'Strict mode on: missed tasks stay missed'); triggerSync(); },
   tdark() { S.settings.theme = S.settings.theme === 'dark' ? 'light' : 'dark'; applyTheme(); commit(); },
   faq(d) { ui.faq = ui.faq === Number(d!.v) ? -1 : Number(d!.v); render(); },
   rate(d) { ui.fbRate = Number(d!.v); render(); },
