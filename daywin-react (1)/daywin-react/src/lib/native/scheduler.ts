@@ -30,7 +30,7 @@ const appMod = () => import('@capacitor/app');
 /* ---------- local prefs (the web app keeps these server side; on the phone they are fixed defaults) ---------- */
 export function localPrefs(): Row {
   return {
-    enabled: true, task_due: true, lead_minutes: 0, water: true, pending_nudge: true,
+    enabled: true, task_due: true, lead_minutes: 5, water: true, pending_nudge: true,
     nudge_times: ['13:00', '18:00'], quiet_start: '22:30', quiet_end: '04:30',
   };
 }
@@ -69,6 +69,11 @@ function emojiFor(kind: string, cat: string, label: string): string {
   for (const [re, e] of WORD_EMOJI) if (re.test(label)) return e;
   return CAT_EMOJI[cat] || '🔔';
 }
+/** "Now, 09:30 PM · Personal · 30m" -> expanded view as bullet points. */
+function bullets(body: string): string {
+  const parts = String(body || '').split(' · ').map((x) => x.trim()).filter(Boolean);
+  return parts.length > 1 ? parts.map((x) => '• ' + x).join('\n') : String(body || '');
+}
 const withEmoji = (kind: string, cat: string, title: string) => emojiFor(kind, cat, title) + ' ' + title;
 
 function channelFor(kind: string): string {
@@ -86,7 +91,7 @@ function toItem(r: Row): Item {
     id,
     title: withEmoji(r.kind, r.cat, r.title),
     body: r.body,
-    largeBody: r.body,
+    largeBody: bullets(r.body),
     schedule: { at: new Date(r.fire_at), allowWhileIdle: true },
     channelId: channelFor(r.kind),
     smallIcon: 'ic_stat_daywin',
@@ -118,7 +123,7 @@ function snoozeItem(s: Snooze): Item {
     id: s.id,
     title: withEmoji(s.kind, s.cat, s.title),
     body: s.body,
-    largeBody: s.body,
+    largeBody: bullets(s.body),
     schedule: { at: new Date(s.at), allowWhileIdle: true },
     channelId: channelFor(s.kind),
     smallIcon: 'ic_stat_daywin',

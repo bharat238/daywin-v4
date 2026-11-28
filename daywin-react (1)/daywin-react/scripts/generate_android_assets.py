@@ -57,18 +57,28 @@ def fit_center(ring: Image.Image, canvas: int, fraction: float) -> Image.Image:
 
 
 def status_icon(px: int) -> Image.Image:
-    """Status-bar icon. Android tints it to one colour, so only the SHAPE shows: bold concentric arcs with a gap
-    (like the DayWin rings) stay readable at 24dp, where the 8-ring badge melted into a solid disc."""
-    S = px * 8
+    """Status-bar icon in the shape of the DayWin logo. Android tints status-bar icons to ONE colour, so colours
+    cannot show there; the structure can: concentric progress arcs that start at 12 o'clock, run clockwise, and
+    stop with a dot, leaving the open gap on the upper left exactly like the logo."""
+    import math
+    S = px * 16
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     c = S / 2
-    # (outer radius, thickness) as fractions of half-size; gap centred at the top right.
-    for outer, thick, start, end in ((0.94, 0.17, -70, 290), (0.66, 0.17, -55, 300), (0.38, 0.17, -40, 310)):
-        ro, ri = outer * c, (outer - thick) * c
-        d.arc((c - ro, c - ro, c + ro - 1, c + ro - 1), start, end, fill=(255, 255, 255, 255), width=round((ro - ri)))
-    r = 0.11 * c
-    d.ellipse((c - r, c - r, c + r, c + r), fill=(255, 255, 255, 255))
+    W = (255, 255, 255, 255)
+    rings = [(0.88, 305), (0.66, 290), (0.44, 272), (0.22, 250)]  # (radius fraction, end angle clockwise from top)
+    thick = 0.16 * c
+    for r, end in rings:
+        R = r * c
+        d.arc((c - R - thick / 2, c - R - thick / 2, c + R + thick / 2, c + R + thick / 2), -90, -90 + end, fill=W, width=round(thick))
+    for r, end in rings:
+        R = r * c
+        ang = math.radians(-90 + end)
+        x, y = c + R * math.cos(ang), c + R * math.sin(ang)
+        halo = thick * 0.95
+        d.ellipse((x - halo, y - halo, x + halo, y + halo), fill=(0, 0, 0, 0))
+        dot = thick * 0.62
+        d.ellipse((x - dot, y - dot, x + dot, y + dot), fill=W)
     return img.resize((px, px), Image.LANCZOS)
 
 
