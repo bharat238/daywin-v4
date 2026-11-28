@@ -9,13 +9,14 @@
  * water and nudges only, never to tasks. Capacitor plugins are imported lazily and every call is guarded, so
  * a failure can never break the app.
  */
-import { S, TK, CC, ui, isDone, tasksFor, waterFor, dk, parse } from '../core';
+import { S, TK, CC, ui, isDone, tasksFor, waterFor, dk, parse, addDays, tmin, to24 } from '../core';
 import { A } from '../actions';
-import { render } from '../store';
+import { render, commit } from '../store';
+import { durMin } from '../insights';
 import { toast } from '../toast';
 import { planForWindow, type Row } from '../notif/plan';
 
-const MAX_SCHEDULED = 400;   // Android allows about 500 alarms per app; 7 days x ~40 = 280, so the cap is only a safety net.
+const MAX_SCHEDULED = 300;   // Android allows about 500 alarms per app; 7 days x ~40 = 280, so the cap is only a safety net.
 const SNOOZE_KEY = 'daywin.snooze';
 const SIG_KEY = 'daywin.nativeSig';
 
@@ -163,6 +164,71 @@ export async function snoozeItemById(itemId: string, kind: string, dateKey: stri
   }
 }
 
+/* ---------- check-ins and money reminders (native only) ---------- */
+const MONEY_TIMES: [string, string][] = [['09:00', 'Morning'], ['14:00', 'Afternoon'], ['21:00', 'Night']];
+const isChecked = (id: string, k: string) => !!((S.checks || {})[k] && (S.checks[k] as any)[id]);
+
+function at(dateKey: string, hhmm: string): number {
+  const p = dateKey.split('-').map(Number), h = hhmm.split(':').map(Number);
+  return new Date(p[0], p[1] - 1, p[2], h[0], h[1], 0, 0).getTime();
+}
+
+/** "Did you finish it?" shortly after each task's window ends. Unanswered stays NOT done: reality, never auto-done. */
+function checkinItems(nowMs: number): Item[] {
+  if (S.settings.checkins === false) return [];
+  const out: Item[] = [];
+  const today = dk(new Date(nowMs));
+  for (let i = 0; i < 3; i++) {
+    const k = dk(addDays(parse(today), i));
+    for (const t of tasksFor(k)) {
+      if (t.cat === 'Water' || tmin(t.time) === 9999) continue;
+      if (isDone(t.id, k) || isChecked(t.id, k)) continue;
+      const wait = Math.min(60, Math.max(30, durMin(t.dur)));   // end of the task, 30 to 60 minutes after it starts
+      const fire = at(k, to24(t.time)) + wait * 60000;
+      if (fire <= nowMs + 5000) continue;
+      const label = String(t.label).slice(0, 40);
+      const meta = [t.cat, t.dur].filter(Boolean).join(' · ');
+      out.push({
+        id: hashId('check|' + k + '|' + t.id),
+        title: '✅ Did you finish: ' + label + '?',
+        body: ['Started ' + t.time, meta].filter(Boolean).join(' · '),
+        largeBody: bullets(['Started ' + t.time, meta, 'Tap Done or Not done'].filter(Boolean).join(' · ')),
+        schedule: { at: new Date(fire), allowWhileIdle: true },
+        channelId: 'tasks', smallIcon: 'ic_stat_daywin', largeIcon: 'ic_large_daywin',
+        iconColor: (CC as any)[t.cat] || '#6C5CE7', autoCancel: true, actionTypeId: 'CHECK',
+        extra: { kind: 'task_check', itemId: t.id, dateKey: k, url: deepLink(t.id, k) },
+      });
+    }
+  }
+  return out;
+}
+
+/** Three nudges a day to log the money balance. Today's remaining ones vanish once today's balance is logged. */
+function moneyItems(nowMs: number): Item[] {
+  if (S.settings.moneyRem === false) return [];
+  const out: Item[] = [];
+  const today = dk(new Date(nowMs));
+  for (let i = 0; i < 7; i++) {
+    const k = dk(addDays(parse(today), i));
+    if (S.money && S.money[k]) continue;
+    for (const [hhmm, part] of MONEY_TIMES) {
+      const fire = at(k, hhmm);
+      if (fire <= nowMs + 5000) continue;
+      out.push({
+        id: hashId('money|' + k + '|' + hhmm),
+        title: '💰 Add your balance',
+        body: part + ' check · takes 10 seconds',
+        largeBody: bullets(part + ' check · Add today\'s balance · Keep your streak going'),
+        schedule: { at: new Date(fire), allowWhileIdle: true },
+        channelId: 'nudges', smallIcon: 'ic_stat_daywin', largeIcon: 'ic_large_daywin',
+        iconColor: '#0F9D58', autoCancel: true,
+        extra: { kind: 'money', itemId: 'money', dateKey: k, url: './?open=money' },
+      });
+    }
+  }
+  return out;
+}
+
 /* ---------- build the full schedule ---------- */
 export function buildItems(nowMs = Date.now()): Item[] {
   const today = dk(new Date(nowMs));
@@ -174,6 +240,10 @@ export function buildItems(nowMs = Date.now()): Item[] {
   for (const it of items) {          // resolve (very unlikely) id collisions deterministically
     while (used.has(it.id)) it.id = (it.id % 2147480000) + 1;
     used.add(it.id);
+  }
+  for (const x of checkinItems(nowMs).concat(moneyItems(nowMs))) {
+    while (used.has(x.id)) x.id = (x.id % 2147480000) + 1;
+    used.add(x.id); items.push(x);
   }
   for (const s of readSnoozes()) if (!used.has(s.id)) items.push(snoozeItem(s));
   return items;
@@ -249,6 +319,7 @@ export async function ensureChannels(): Promise<void> {
       types: [
         { id: 'TASK', actions: [{ id: 'done', title: 'Done' }, { id: 'snooze', title: 'Snooze 10 min' }] },
         { id: 'WATER', actions: [{ id: 'done', title: 'Drank it' }, { id: 'snooze', title: 'Snooze 10 min' }] },
+        { id: 'CHECK', actions: [{ id: 'done', title: 'Yes, done' }, { id: 'missed', title: 'Not done' }] },
       ],
     });
     channelsDone = true;
@@ -315,10 +386,20 @@ async function handleAction(actionId: string, extra: any) {
     if (itemId && !isDone(itemId, dateKey) && dateKey <= TK) A.tog({ k: dateKey, id: itemId });
     toast(kind === 'water' ? 'Glass logged' : 'Marked done');
     await minimize();
+  } else if (actionId === 'missed') {
+    if (itemId && !isDone(itemId, dateKey)) {
+      S.checks = S.checks || {};
+      (S.checks[dateKey] = S.checks[dateKey] || {})[itemId] = 'missed';
+      commit();
+    }
+    toast('Marked not done. Honest log.');
+    await minimize();
   } else if (actionId === 'snooze') {
     await snoozeItemById(itemId, kind, dateKey, 10);
     toast('Snoozed for 10 minutes');
     await minimize();
+  } else if (kind === 'money') {
+    try { if (ui.stage !== 'app') A.openws(); A.tab({ v: 'money' }); } catch { /* ignore */ }
   } else if (itemId) {
     openTask(itemId, dateKey);
   }

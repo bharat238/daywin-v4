@@ -6,6 +6,7 @@ import {
 import { A } from '../lib/actions';
 import { Ic, Seg, Sec } from '../components/ui';
 import { SegRing } from '../components/graphics';
+import { reality } from '../lib/insights';
 
 function heatLevel(v: number | null) { return v == null ? 'out' : v >= 1 ? 'l4' : v >= 0.7 ? 'l3' : v >= 0.4 ? 'l2' : v > 0 ? 'l1' : ''; }
 
@@ -234,6 +235,71 @@ function StatOverall() {
   );
 }
 
+function Bar({ p, color }: { p: number; color: string }) {
+  return <div className="tr2"><i style={{ width: Math.max(p, 2) + '%', background: color }} /></div>;
+}
+
+function StatReality() {
+  const r = reality(30);
+  if (r.total.n < 5) {
+    return <div className="alert" style={{ marginTop: 16 }}><span>Not enough history yet. Tick what you finish for a few days and your honest strengths and weak spots will show up here.</span></div>;
+  }
+  const tone = (p: number) => (p >= 70 ? '#0F9D58' : p >= 45 ? '#E8710A' : '#EA4335');
+  return (
+    <>
+      <div className="sec" style={{ marginTop: 16 }}><h2>Reality check</h2><span className="lnk">Last 30 days</span></div>
+      <div className="tiles2">
+        <div className="stat"><small>Tasks finished</small><b style={{ color: tone(r.total.p) }}>{r.total.p}%</b><small>{r.total.d} of {r.total.n}</small></div>
+        <div className="stat"><small>Not finished</small><b>{r.total.n - r.total.d}</b><small>{r.saidNo ? r.saidNo + ' you owned up to' : 'unticked = not done'}</small></div>
+      </div>
+      <div className="alert good" style={{ display: 'block' }}>
+        <b style={{ display: 'block', marginBottom: 6 }}>Where you are strong</b>
+        {r.strong.length ? r.strong.map((t, i) => <div key={i} style={{ padding: '3px 0' }}>• {t}</div>) : <div>Nothing stands out yet. Build one habit you do every day.</div>}
+      </div>
+      <div className="alert" style={{ display: 'block' }}>
+        <b style={{ display: 'block', marginBottom: 6 }}>Where you are slipping</b>
+        {r.weak.length ? r.weak.map((t, i) => <div key={i} style={{ padding: '3px 0' }}>• {t}</div>) : <div>No clear weak spot. Nice.</div>}
+      </div>
+      {r.skipped.length > 0 && (
+        <>
+          <div className="sec"><h2>Most skipped</h2><span className="lnk">Repeating tasks</span></div>
+          {r.skipped.map((s) => (
+            <div className="bk" key={s.label}>
+              <div className="h"><span style={{ color: (CC as any)[s.cat] }}>{s.label}</span><em>missed {s.miss} of {s.n}</em></div>
+              <Bar p={Math.round((s.miss / s.n) * 100)} color="#EA4335" />
+            </div>
+          ))}
+        </>
+      )}
+      <div className="sec"><h2>By category</h2><span className="lnk">Done rate</span></div>
+      {r.cats.map((c) => (
+        <div className="bk" key={c.name}>
+          <div className="h"><span style={{ color: (CC as any)[c.name] }}>{c.name}</span><em>{c.p}% · {c.d}/{c.n}</em></div>
+          <Bar p={c.p} color={tone(c.p)} />
+        </div>
+      ))}
+      <div className="sec"><h2>Time of day</h2><span className="lnk">When you deliver</span></div>
+      {r.parts.map((c) => (
+        <div className="bk" key={c.name}>
+          <div className="h"><span>{c.name}</span><em>{c.p}% · {c.d}/{c.n}</em></div>
+          <Bar p={c.p} color={tone(c.p)} />
+        </div>
+      ))}
+      <div className="sec"><h2>Day of week</h2><span className="lnk">Done rate</span></div>
+      <div className="bars" style={{ height: 130 }}>
+        {r.weekdays.map((c) => (
+          <div className="c" key={c.name}>
+            <div className="tr" role="img" aria-label={`${c.name} ${c.p}%`}><i style={{ height: Math.max(c.p, 3) + '%', background: tone(c.p) }} /></div>
+            <small style={{ color: 'var(--ink)', fontWeight: 600 }}>{c.p}%</small>
+            <span>{c.name}</span>
+          </div>
+        ))}
+      </div>
+      <p className="hint" style={{ marginTop: 14 }}>Honest by design: a task only counts when you tick it. Nothing is ever marked done for you.</p>
+    </>
+  );
+}
+
 export default function Stats() {
   resetCatCache();
   return (
@@ -242,8 +308,8 @@ export default function Stats() {
         <h1 className="h-title" style={{ flex: 1, margin: 0, fontSize: 34 }}>Statistics</h1>
         <span className="pill-chip"><Ic n="calendar" s={16} /> {MON[TODAY.getMonth()]} <b>{TODAY.getDate()}</b></span>
       </div>
-      <Seg items={[['today', 'Today'], ['weekly', 'Weekly'], ['overall', 'Overall']]} cur={ui.statTab} onPick={(v) => A.stab({ v })} />
-      {ui.statTab === 'today' ? <StatToday /> : ui.statTab === 'weekly' ? <StatWeekly /> : <StatOverall />}
+      <Seg items={[['today', 'Today'], ['weekly', 'Weekly'], ['overall', 'Overall'], ['reality', 'Reality']]} cur={ui.statTab} onPick={(v) => A.stab({ v })} />
+      {ui.statTab === 'today' ? <StatToday /> : ui.statTab === 'weekly' ? <StatWeekly /> : ui.statTab === 'reality' ? <StatReality /> : <StatOverall />}
     </>
   );
 }
