@@ -30,7 +30,7 @@ const appMod = () => import('@capacitor/app');
 /* ---------- local prefs (the web app keeps these server side; on the phone they are fixed defaults) ---------- */
 export function localPrefs(): Row {
   return {
-    enabled: true, task_due: true, lead_minutes: 0, water: true, pending_nudge: true,
+    enabled: true, task_due: true, lead_minutes: 5, water: true, pending_nudge: true,
     nudge_times: ['13:00', '18:00'], quiet_start: '22:30', quiet_end: '04:30',
   };
 }
@@ -41,6 +41,40 @@ export function hashId(key: string): number {
   for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) | 0;
   return (Math.abs(h) % 2147480000) + 1;
 }
+
+/* ---------- emoji so each reminder shows what it is for ---------- */
+const CAT_EMOJI: Record<string, string> = {
+  Health: '💪', Startup: '🚀', Career: '💼', Education: '🎓', Learning: '📚',
+  Personal: '🏡', Spiritual: '🙏', Mental: '🧠', Water: '💧', Other: '🔔',
+};
+const WORD_EMOJI: [RegExp, string][] = [
+  [/\b(dinner|lunch|breakfast|meal|eat|food|snack)\b/i, '🍽️'],
+  [/\b(gym|workout|exercise|lift|run|jog|walk|yoga|stretch|pushup|cardio)\b/i, '🏋️'],
+  [/\b(sleep|bed|nap|rest)\b/i, '😴'],
+  [/\b(wake|morning|sunrise)\b/i, '🌅'],
+  [/\b(pray|prayer|namaz|meditat|temple|gita|mantra)\w*/i, '🙏'],
+  [/\b(read|book|study|revise|notes|class|lecture|exam|homework|assignment)\b/i, '📖'],
+  [/\b(code|coding|dev|build|deploy|bug|app|website|project)\b/i, '💻'],
+  [/\b(meeting|call|interview|client|sync)\b/i, '📞'],
+  [/\b(shower|bath|brush|groom|skincare)\b/i, '🚿'],
+  [/\b(family|friends|mom|dad|home)\b/i, '👨‍👩‍👧'],
+  [/\b(journal|plan|review|reflect)\b/i, '📝'],
+  [/\b(money|invest|budget|trade|finance|income)\b/i, '💰'],
+  [/\b(clean|laundry|chores?|tidy)\b/i, '🧹'],
+  [/\b(music|guitar|piano|sing)\b/i, '🎵'],
+];
+function emojiFor(kind: string, cat: string, label: string): string {
+  if (kind === 'water') return '💧';
+  if (kind === 'nudge') return '🎯';
+  for (const [re, e] of WORD_EMOJI) if (re.test(label)) return e;
+  return CAT_EMOJI[cat] || '🔔';
+}
+/** "Now, 09:30 PM · Personal · 30m" -> expanded view as bullet points. */
+function bullets(body: string): string {
+  const parts = String(body || '').split(' · ').map((x) => x.trim()).filter(Boolean);
+  return parts.length > 1 ? parts.map((x) => '• ' + x).join('\n') : String(body || '');
+}
+const withEmoji = (kind: string, cat: string, title: string) => emojiFor(kind, cat, title) + ' ' + title;
 
 function channelFor(kind: string): string {
   return kind === 'water' ? 'water' : kind === 'nudge' ? 'nudges' : 'tasks';
@@ -55,15 +89,14 @@ function toItem(r: Row): Item {
   const actionable = r.kind === 'task_due' || r.kind === 'task_lead' || r.kind === 'water';
   const item: Item = {
     id,
-    title: r.title,
+    title: withEmoji(r.kind, r.cat, r.title),
     body: r.body,
-    largeBody: r.body,
+    largeBody: bullets(r.body),
     schedule: { at: new Date(r.fire_at), allowWhileIdle: true },
     channelId: channelFor(r.kind),
     smallIcon: 'ic_stat_daywin',
     largeIcon: 'ic_large_daywin',
     iconColor: (CC as any)[r.cat] || '#6C5CE7',
-    group: r.local_date,
     autoCancel: true,
     extra: { kind: r.kind, itemId: r.item_id, dateKey: r.local_date, url: deepLink(r.item_id, r.local_date) },
   };
@@ -88,9 +121,9 @@ function writeSnoozes(list: Snooze[]) {
 function snoozeItem(s: Snooze): Item {
   return {
     id: s.id,
-    title: s.title,
+    title: withEmoji(s.kind, s.cat, s.title),
     body: s.body,
-    largeBody: s.body,
+    largeBody: bullets(s.body),
     schedule: { at: new Date(s.at), allowWhileIdle: true },
     channelId: channelFor(s.kind),
     smallIcon: 'ic_stat_daywin',
@@ -236,7 +269,11 @@ async function runSync(force: boolean): Promise<void> {
     if (perm.display !== 'granted') return;
     await ensureChannels();
     const items = buildItems();
-    const sig = signature(items);
+    // Alarms are exact or inexact depending on the "Alarms & reminders" switch AT SCHEDULE TIME. Fold it into the
+    // signature so granting it later re-arms everything as exact (inexact alarms are delayed for minutes in Doze).
+    let exact = 'na';
+    try { exact = String((await L.checkExactNotificationSetting()).exact_alarm); } catch { /* older Android */ }
+    const sig = signature(items) + '|' + exact;
     const pending = await L.getPending();
     if (!force && sig === localStorage.getItem(SIG_KEY) && pending.notifications.length === items.length) return;
     if (pending.notifications.length) await L.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
@@ -333,7 +370,7 @@ export async function fireTest(seconds = 10): Promise<boolean> {
     if (p.display !== 'granted') return false;
     await L.schedule({
       notifications: [{
-        id: hashId('test|' + Date.now()), title: 'DayWin test', body: 'If you can read this, reminders work.',
+        id: hashId('test|' + Date.now()), title: '✅ DayWin test', body: 'If you can read this, reminders work.',
         schedule: { at: new Date(Date.now() + seconds * 1000), allowWhileIdle: true },
         channelId: 'tasks', smallIcon: 'ic_stat_daywin', largeIcon: 'ic_large_daywin', iconColor: '#6C5CE7',
         extra: { kind: 'test', itemId: '', dateKey: TK },

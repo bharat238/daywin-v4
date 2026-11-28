@@ -56,6 +56,44 @@ def fit_center(ring: Image.Image, canvas: int, fraction: float) -> Image.Image:
     return out
 
 
+def status_icon(px: int) -> Image.Image:
+    """Status-bar icon in the shape of the DayWin logo. Android tints status-bar icons to ONE colour, so colours
+    cannot show there; the structure can: concentric progress arcs that start at 12 o'clock, run clockwise, and
+    stop with a dot, leaving the open gap on the upper left exactly like the logo."""
+    import math
+    S = px * 16
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    c = S / 2
+    W = (255, 255, 255, 255)
+    rings = [(0.88, 305), (0.66, 290), (0.44, 272), (0.22, 250)]  # (radius fraction, end angle clockwise from top)
+    thick = 0.16 * c
+    for r, end in rings:
+        R = r * c
+        d.arc((c - R - thick / 2, c - R - thick / 2, c + R + thick / 2, c + R + thick / 2), -90, -90 + end, fill=W, width=round(thick))
+    for r, end in rings:
+        R = r * c
+        ang = math.radians(-90 + end)
+        x, y = c + R * math.cos(ang), c + R * math.sin(ang)
+        halo = thick * 0.95
+        d.ellipse((x - halo, y - halo, x + halo, y + halo), fill=(0, 0, 0, 0))
+        dot = thick * 0.62
+        d.ellipse((x - dot, y - dot, x + dot, y + dot), fill=W)
+    return img.resize((px, px), Image.LANCZOS)
+
+
+def round_large(img: Image.Image) -> Image.Image:
+    """Circular crop with transparent corners."""
+    n = img.size[0]
+    zoom = img.crop((n * 0.06, n * 0.06, n * 0.94, n * 0.94)).resize((n, n), Image.LANCZOS).convert("RGBA")
+    mask = Image.new("L", (n * 4, n * 4), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, n * 4 - 1, n * 4 - 1), fill=255)
+    mask = mask.resize((n, n), Image.LANCZOS)
+    out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    out.paste(zoom, (0, 0), mask)
+    return out
+
+
 def main() -> None:
     ring = ring_on_transparent(ICONS / "icon-maskable-512.v3.png")
     tile = Image.open(ICONS / "icon-512.v3.png").convert("RGBA")
@@ -79,13 +117,12 @@ def main() -> None:
 
         # Status-bar small icon: 24dp, white shape on transparent.
         sp = round(24 * d)
-        badge = Image.open(ICONS / "badge-96.v1.png").convert("RGBA").resize((sp, sp), Image.LANCZOS)
-        save(badge, RES / f"drawable-{name}" / "ic_stat_daywin.png")
+        save(status_icon(sp), RES / f"drawable-{name}" / "ic_stat_daywin.png")
 
     # Android 12 splash icon (ring only, transparent). 288dp-ish source, circle-safe at 160/288.
     save(fit_center(ring, 576, 0.52), RES / "drawable-nodpi" / "splash_icon.png")
-    # Large notification icon (opaque square).
-    save(Image.open(ICONS / "notif-192.v1.png").convert("RGB"), RES / "drawable-nodpi" / "ic_large_daywin.png")
+    # Large notification icon: round, transparent corners (an opaque square looked like a white box).
+    save(round_large(Image.open(ICONS / "notif-192.v1.png").convert("RGB")), RES / "drawable-nodpi" / "ic_large_daywin.png")
 
     # Remove Capacitor's default splash bitmaps: the theme-based splash replaces them.
     for p in RES.glob("drawable*/splash.png"):
