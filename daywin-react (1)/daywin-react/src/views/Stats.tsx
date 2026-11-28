@@ -235,15 +235,18 @@ function StatOverall() {
   );
 }
 
-function Bar({ p }: { p: number }) {
-  return <div className="tr2"><i style={{ width: Math.max(p, 2) + '%' }} /></div>;
+/** Red (0%) through yellow (50%) to green (100%). */
+const rag = (p: number, l = 47) => `hsl(${Math.round(Math.max(0, Math.min(100, p)) * 1.2)} 72% ${l}%)`;
+
+function Bar({ p, good = p }: { p: number; good?: number }) {
+  return <div className="tr2"><i style={{ width: Math.max(p, 2) + '%', background: rag(good) }} /></div>;
 }
 
 /** Green = you tick it, red = you miss it, grey = nothing planned. Rows are hours of the day, columns weekdays. */
 function RealityHeat() {
   const h = heatmap(60);
   if (h.total < 10) return null;
-  const col = (p: number | null) => (p == null ? 'transparent' : p === 0 ? 'var(--cell-off, #E8E8EF)' : `color-mix(in srgb, var(--heat) ${Math.round(25 + p * 0.75)}%, var(--cell-off, #E8E8EF))`);
+  const col = (p: number | null) => (p == null ? 'transparent' : rag(p, 58));
   return (
     <>
       <div className="sec"><h2>Done map</h2><span className="lnk">Last 60 days</span></div>
@@ -260,7 +263,7 @@ function RealityHeat() {
             </Fragment>
           ))}
         </div>
-        <div className="rh-legend"><span><i style={{ background: 'var(--cell-off, #E8E8EF)', border: '1px solid var(--line)' }} />0% done</span><span><i style={{ background: 'color-mix(in srgb, var(--heat) 55%, var(--cell-off, #E8E8EF))' }} />Half</span><span><i style={{ background: 'var(--heat)' }} />All done</span><span>Blank = nothing planned</span></div>
+        <div className="rh-legend"><span><i style={{ background: rag(0, 58) }} />Missed</span><span><i style={{ background: rag(50, 58) }} />Half</span><span><i style={{ background: rag(100, 58) }} />Done</span><span>Blank = nothing planned</span></div>
       </div>
     </>
   );
@@ -278,7 +281,7 @@ function StatReality() {
         <div className="stat"><small>Tasks finished</small><b>{r.total.p}%</b><small>{r.total.d} of {r.total.n}</small></div>
         <div className="stat"><small>Not finished</small><b>{r.total.n - r.total.d}</b><small>{r.saidNo ? r.saidNo + ' you owned up to' : 'unticked = not done'}</small></div>
       </div>
-      <div className="alert good" style={{ display: 'block' }}>
+      <div className="alert good" style={{ display: 'block', marginBottom: 14 }}>
         <b style={{ display: 'block', marginBottom: 6 }}>Where you are strong</b>
         {r.strong.length ? r.strong.map((t, i) => <div key={i} style={{ padding: '3px 0' }}>• {t}</div>) : <div>Nothing stands out yet. Build one habit you do every day.</div>}
       </div>
@@ -292,7 +295,7 @@ function StatReality() {
           {r.skipped.map((s) => (
             <div className="bk" key={s.label}>
               <div className="h"><span><i className="dotc" style={{ ['--c' as any]: (CC as any)[s.cat] }} />{s.label}</span><em>missed {s.miss} of {s.n}</em></div>
-              <Bar p={Math.round((s.miss / s.n) * 100)} />
+              <Bar p={Math.round((s.miss / s.n) * 100)} good={100 - Math.round((s.miss / s.n) * 100)} />
             </div>
           ))}
         </>
@@ -316,7 +319,7 @@ function StatReality() {
       <div className="bars" style={{ height: 130 }}>
         {r.weekdays.map((c) => (
           <div className="c" key={c.name}>
-            <div className="tr" role="img" aria-label={`${c.name} ${c.p}%`}><i style={{ height: Math.max(c.p, 3) + '%', background: 'var(--heat)' }} /></div>
+            <div className="tr" role="img" aria-label={`${c.name} ${c.p}%`}><i style={{ height: Math.max(c.p, 3) + '%', background: rag(c.p) }} /></div>
             <small style={{ color: 'var(--ink)', fontWeight: 600 }}>{c.p}%</small>
             <span>{c.name}</span>
           </div>

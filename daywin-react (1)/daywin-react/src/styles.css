@@ -915,7 +915,7 @@ html.native .view{scroll-behavior:auto}
 .rh-grid{display:grid;grid-template-columns:44px repeat(7,1fr);gap:5px;align-items:center}
 .rh-grid b{font-size:11px;font-weight:700;color:var(--muted);text-align:center}
 .rh-grid em{font-style:normal;font-size:11px;color:var(--muted);font-weight:600}
-.rh-grid i{display:grid;place-items:center;aspect-ratio:1/.8;border-radius:8px;font-style:normal;font-size:11px;font-weight:700;color:var(--ink);background:var(--cell-off,#E8E8EF)}
+.rh-grid i{display:grid;place-items:center;aspect-ratio:1/.8;border-radius:8px;font-style:normal;font-size:11px;font-weight:700;color:#14141F;background:var(--cell-off,#E8E8EF)}
 .rh-legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px;font-size:11px;color:var(--muted)}
 .rh-legend span{display:inline-flex;align-items:center;gap:5px}
 .rh-legend i{width:11px;height:11px;border-radius:4px;display:inline-block}
