@@ -97,7 +97,7 @@ export function reality(days = 30): Reality {
   const fin = (o: Record<string, Bucket>, names: string[]) => names.filter((x) => o[x]).map((x) => ({ name: x, n: o[x].n, d: o[x].d, p: pc(o[x].d, o[x].n) }));
   const cats = fin(cur.cat, CATS.concat(['Other'])).sort((a, b) => b.p - a.p);
   const parts = fin(cur.part, PARTS.map((x) => x[0]));
-  const weekdays = fin(cur.wd, DOW);
+  const weekdays = fin(cur.wd, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
   const skipped = Object.keys(cur.byLabel).map((k) => cur.byLabel[k]).filter((e) => e.n >= 3)
     .map((e) => ({ ...e, miss: e.n - e.d })).filter((e) => e.miss >= 2 && e.d / e.n < 0.6)
     .sort((a, b) => b.miss - a.miss).slice(0, 5);

@@ -906,9 +906,9 @@ html.native input,html.native textarea,html.native [contenteditable],html.native
 html.native .view{scroll-behavior:auto}
 
 /* strict mode: locked / missed tasks */
-.trow.missed .tt{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(234,67,53,.55)}
+.trow.missed .tt{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--muted)}
 .trow.missed .badge,.trow.missed .bdg{opacity:.55}
-.miss-tag{background:rgba(234,67,53,.14);color:#EA4335;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;letter-spacing:.2px}
+.miss-tag{background:var(--track);color:var(--muted);font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;letter-spacing:.2px}
 
 /* reality win/miss heat map */
 .rheat{padding:14px}
