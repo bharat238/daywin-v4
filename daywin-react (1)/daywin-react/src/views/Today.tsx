@@ -6,12 +6,14 @@ import {
 import { A } from '../lib/actions';
 import { Ic, Badge, Chk, Sec, Empty } from '../components/ui';
 import { Rings, WaterBadge } from '../components/graphics';
+import { isLocked } from '../lib/insights';
 
 function TaskRow({ t, k, fut }: { t: any; k: string; fut: boolean }) {
   const on = isDone(t.id, k), open = ui.open === t.id, c = (CC as any)[t.cat] || CC.Other;
   const isX = (S.extras[k] || []).some((x: any) => x.id === t.id);
+  const locked = isLocked(k, t);
   return (
-    <div className={'trow' + (on ? ' done' : '')}>
+    <div className={'trow' + (on ? ' done' : '') + (locked ? ' missed' : '')}>
       <div className="tline">
         <Badge icon={t.icon} c={c} />
         <button className="tmain" onClick={() => A.topen({ id: t.id })} aria-expanded={open}>
@@ -20,9 +22,10 @@ function TaskRow({ t, k, fut }: { t: any; k: string; fut: boolean }) {
             <span>{t.time}</span>
             <span>{t.dur || ''}</span>
             <span className="cc"><i className="dotc" style={{ ['--c' as any]: c }} />{t.cat}</span>
+            {locked && <span className="miss-tag">Missed</span>}
           </span>
         </button>
-        <Chk on={on} disabled={fut} label={(on ? 'Mark not done: ' : 'Mark done: ') + t.label} onClick={() => A.tog({ id: t.id, k })} />
+        <Chk on={on} disabled={fut || locked} label={locked ? 'Missed, locked: ' + t.label : (on ? 'Mark not done: ' : 'Mark done: ') + t.label} onClick={() => A.tog({ id: t.id, k })} />
       </div>
       {open && (
         <div className="tnote">

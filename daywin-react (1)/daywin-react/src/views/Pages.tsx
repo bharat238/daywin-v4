@@ -491,6 +491,7 @@ export function PageSettings() {
       <p className="sub" style={{ marginBottom: 14 }}>Customise your workspace.</p>
       <div className="lab" style={{ marginTop: 0 }}>Preferences</div>
       <ToggleRow icon="moon" title="Dark Mode" sub="Switch between light and dark" on={S.settings.theme === 'dark'} onClick={() => A.tdark()} />
+      <ToggleRow icon="target" title="Strict mode" sub="Untouched tasks lock as missed when their time ends, so your history stays honest" on={S.settings.strict !== false} onClick={() => A.tstrict()} />
       {!isNative && <ToggleRow icon="sparkles" title="Dynamic App Icon" sub="Show live progress rings in the browser tab icon" on={S.settings.dynIcon} onClick={() => A.ticon()} />}
       {!isNative && <LinkRow
         icon="download"

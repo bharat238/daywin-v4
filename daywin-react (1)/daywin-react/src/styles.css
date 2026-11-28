@@ -904,3 +904,8 @@ html.native button,html.native a,html.native .setrow{touch-action:manipulation}
 html.native body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html.native input,html.native textarea,html.native [contenteditable],html.native .prose,html.native .note-body{-webkit-user-select:text;user-select:text}
 html.native .view{scroll-behavior:auto}
+
+/* strict mode: locked / missed tasks */
+.trow.missed .tt{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(234,67,53,.55)}
+.trow.missed .badge,.trow.missed .bdg{opacity:.55}
+.miss-tag{background:rgba(234,67,53,.14);color:#EA4335;font-weight:700;font-size:11px;padding:2px 8px;border-radius:999px;letter-spacing:.2px}
