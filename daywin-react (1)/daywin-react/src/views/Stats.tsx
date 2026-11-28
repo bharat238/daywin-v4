@@ -235,11 +235,11 @@ function StatOverall() {
   );
 }
 
-/** Red (0%) through yellow (50%) to green (100%). */
+/** Red (0%) through yellow (50%) to green (100%). Used ONLY by the Done map; everything else stays purple. */
 const rag = (p: number, l = 47) => `hsl(${Math.round(Math.max(0, Math.min(100, p)) * 1.2)} 72% ${l}%)`;
 
-function Bar({ p, good = p }: { p: number; good?: number }) {
-  return <div className="tr2"><i style={{ width: Math.max(p, 2) + '%', background: rag(good) }} /></div>;
+function Bar({ p }: { p: number; good?: number }) {
+  return <div className="tr2"><i style={{ width: Math.max(p, 2) + '%' }} /></div>;
 }
 
 /** Green = you tick it, red = you miss it, grey = nothing planned. Rows are hours of the day, columns weekdays. */
@@ -294,7 +294,7 @@ function StatReality() {
           <div className="sec"><h2>Most skipped</h2><span className="lnk">Repeating tasks</span></div>
           {r.skipped.map((s) => (
             <div className="bk" key={s.label}>
-              <div className="h"><span><i className="dotc" style={{ ['--c' as any]: (CC as any)[s.cat] }} />{s.label}</span><em>missed {s.miss} of {s.n}</em></div>
+              <div className="h"><span>{s.label}</span><em>missed {s.miss} of {s.n}</em></div>
               <Bar p={Math.round((s.miss / s.n) * 100)} good={100 - Math.round((s.miss / s.n) * 100)} />
             </div>
           ))}
@@ -303,7 +303,7 @@ function StatReality() {
       <div className="sec"><h2>By category</h2><span className="lnk">Done rate</span></div>
       {r.cats.map((c) => (
         <div className="bk" key={c.name}>
-          <div className="h"><span><i className="dotc" style={{ ['--c' as any]: (CC as any)[c.name] }} />{c.name}</span><em>{c.p}% · {c.d}/{c.n}</em></div>
+          <div className="h"><span>{c.name}</span><em>{c.p}% · {c.d}/{c.n}</em></div>
           <Bar p={c.p} />
         </div>
       ))}
@@ -319,7 +319,7 @@ function StatReality() {
       <div className="bars" style={{ height: 130 }}>
         {r.weekdays.map((c) => (
           <div className="c" key={c.name}>
-            <div className="tr" role="img" aria-label={`${c.name} ${c.p}%`}><i style={{ height: Math.max(c.p, 3) + '%', background: rag(c.p) }} /></div>
+            <div className="tr" role="img" aria-label={`${c.name} ${c.p}%`}><i style={{ height: Math.max(c.p, 3) + '%', background: 'var(--heat)' }} /></div>
             <small style={{ color: 'var(--ink)', fontWeight: 600 }}>{c.p}%</small>
             <span>{c.name}</span>
           </div>
