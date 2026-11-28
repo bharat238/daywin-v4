@@ -66,6 +66,7 @@ export function submitSheet(f: FormData) {
     if (sh.id && sh.id !== k) delete S.money[sh.id];
     S.money[k] = { bal: Number(b), note: g(f, 'f-note') };
     ui.sheet = null; commit('Entry saved');
+    triggerSync();   // today's money reminders are dropped once a balance is logged
     return;
   }
   if (t === 'event') {

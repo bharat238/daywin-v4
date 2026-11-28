@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { LinkRow, Ic } from '../components/ui';
 import { toast } from '../lib/toast';
+import { S } from '../lib/core';
+import { commit } from '../lib/store';
 import { isNative } from '../lib/native/platform';
 import { exportBackup, parseBackup, applyBackup, hasUndo, undoRestore, type BackupSummary } from '../lib/backup';
 
@@ -18,6 +20,12 @@ export function NativeHealth() {
     } catch { /* ignore */ }
   };
   useEffect(() => { void refresh(); }, []);
+
+  const flip = async (key: 'checkins' | 'moneyRem') => {
+    S.settings[key] = S.settings[key] === false;   // undefined and true both mean ON
+    commit();
+    try { const m = await import('../lib/native/scheduler'); await m.syncNative(true); await refresh(); } catch { /* ignore */ }
+  };
 
   const resync = async () => {
     setBusy('sync');
@@ -63,6 +71,18 @@ export function NativeHealth() {
           <button className="btn" onClick={openExact}>Allow</button>
         </div>
       )}
+      {(['checkins', 'moneyRem'] as const).map((key) => {
+        const on = S.settings[key] !== false;
+        return (
+          <div key={key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '6px 0' }}>
+            <span>
+              <b style={{ color: 'var(--ink)' }}>{key === 'checkins' ? 'Finish check-ins' : 'Money reminders'}</b>
+              <small style={{ display: 'block', color: 'var(--muted)' }}>{key === 'checkins' ? 'Asks "Did you finish?" when a task ends' : 'Morning, afternoon and night: add your balance'}</small>
+            </span>
+            <button className={'btn sm' + (on ? '' : ' ghost')} onClick={() => flip(key)} aria-pressed={on}>{on ? 'On' : 'Off'}</button>
+          </div>
+        );
+      })}
       <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
         <button className="btn sm" onClick={resync} disabled={busy !== ''}>{busy === 'sync' ? 'Working...' : 'Re-sync now'}</button>
         <button className="btn ghost sm" onClick={test} disabled={busy !== ''}>{busy === 'test' ? 'Working...' : 'Fire test in 10 s'}</button>
