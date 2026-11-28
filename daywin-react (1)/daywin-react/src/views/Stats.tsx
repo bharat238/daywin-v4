@@ -243,10 +243,11 @@ function Bar({ p }: { p: number; good?: number }) {
 function RealityHeat() {
   const h = heatmap(60);
   if (h.total < 10) return null;
-  // GitHub-style steps: deeper red = more missed, deeper green = more done, grey in the middle. No yellow or orange.
-  const RED = '#E5484D', GREEN = '#30A14E', OFF = 'var(--cell-off, #E8E8EF)';
+  // Red fades out as you do more; from 40% it turns green and gets brighter. No grey, yellow, orange or dark green.
+  const RED = '#E5484D', GREEN = '#3FBF63', OFF = 'var(--cell-off, #E8E8EF)';
   const mix = (c: string, pct: number) => `color-mix(in srgb, ${c} ${pct}%, ${OFF})`;
-  const col = (p: number | null) => (p == null ? 'transparent' : p < 15 ? mix(RED, 100) : p < 30 ? mix(RED, 65) : p < 45 ? mix(RED, 32) : p <= 55 ? OFF : p <= 70 ? mix(GREEN, 32) : p <= 85 ? mix(GREEN, 65) : mix(GREEN, 100));
+  const STEPS = [mix(RED, 100), mix(RED, 72), mix(RED, 48), mix(RED, 26), mix(GREEN, 30), mix(GREEN, 52), mix(GREEN, 76), mix(GREEN, 100)];
+  const col = (p: number | null) => (p == null ? 'transparent' : STEPS[p < 10 ? 0 : p < 20 ? 1 : p < 30 ? 2 : p < 40 ? 3 : p < 55 ? 4 : p < 70 ? 5 : p < 85 ? 6 : 7]);
   return (
     <>
       <div className="sec"><h2>Done map</h2><span className="lnk">Last 60 days</span></div>
@@ -263,7 +264,7 @@ function RealityHeat() {
             </Fragment>
           ))}
         </div>
-        <div className="rh-legend rh-scale"><span>More missed</span>{[mix(RED, 100), mix(RED, 65), mix(RED, 32), OFF, mix(GREEN, 32), mix(GREEN, 65), mix(GREEN, 100)].map((c, i) => <i key={i} style={{ background: c }} />)}<span>More done</span><span style={{ marginLeft: 'auto' }}>Blank = nothing planned</span></div>
+        <div className="rh-legend rh-scale"><span>More missed</span>{STEPS.map((c, i) => <i key={i} style={{ background: c }} />)}<span>More done</span><span style={{ marginLeft: 'auto' }}>Blank = nothing planned</span></div>
       </div>
     </>
   );
