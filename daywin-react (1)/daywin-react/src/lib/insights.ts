@@ -51,11 +51,19 @@ export function lockAtMs(k: string, t: any): number | null {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, m + windowMin(t) + GRACE_MIN, 0, 0).getTime();
 }
 
+/** Did the lock time fall inside a span in which notifications were not working? Then it is not the user's fault. */
+export function inHealthGap(at: number): boolean {
+  const h: any = S.health;
+  if (!h) return false;
+  if (h.badFrom != null && at >= h.badFrom) return true;
+  return (h.gaps || []).some((g: number[]) => at >= g[0] && at <= g[1]);
+}
+
 /** Locked = strict mode on, window over, and never ticked. Locked tasks count as missed and cannot be ticked. */
 export function isLocked(k: string, t: any): boolean {
   if (!strictOn() || isDone(t.id, k)) return false;
   const at = lockAtMs(k, t);
-  return at !== null && Date.now() >= at;
+  return at !== null && Date.now() >= at && !inHealthGap(at);
 }
 
 /** Has this task's window already ended, so a missing tick means "missed"? */
@@ -63,7 +71,7 @@ function settled(k: string, t: any, nowMs: number): boolean {
   if (k < TK) return true;
   if (k > TK) return false;
   const at = lockAtMs(k, t);
-  return at !== null && at <= nowMs;
+  return at !== null && at <= nowMs && !inHealthGap(at);
 }
 
 function window(from: number, to: number, nowMs: number) {

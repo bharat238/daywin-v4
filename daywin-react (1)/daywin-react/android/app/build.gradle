@@ -20,10 +20,18 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // Signing: with a keystore (env vars below) every build carries the SAME signature, so a new APK
-    // installs over the old one and keeps your data. Without it, release falls back to the debug key.
+    // Signing. Every build MUST carry the same signature, otherwise Android refuses to install it over the
+    // previous one and the only way in is to uninstall, which wipes your data and resets notification permissions.
+    //  1. A keystore passed through env vars (GitHub secrets) wins, use it for a Play Store / production key.
+    //  2. Otherwise the keystore committed at app/daywin-ci.keystore is used: the SAME key on every build, every machine.
     def ksPath = System.getenv('ANDROID_KEYSTORE_PATH')
     signingConfigs {
+        daywinci {
+            storeFile file('daywin-ci.keystore')
+            storePassword 'daywin-ci-store'
+            keyAlias 'daywin'
+            keyPassword 'daywin-ci-store'
+        }
         if (ksPath && file(ksPath).exists()) {
             daywin {
                 storeFile file(ksPath)
@@ -35,12 +43,12 @@ android {
     }
     buildTypes {
         debug {
-            if (signingConfigs.findByName('daywin')) signingConfig signingConfigs.daywin
+            signingConfig signingConfigs.findByName('daywin') ?: signingConfigs.daywinci
         }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            signingConfig signingConfigs.findByName('daywin') ?: signingConfigs.debug
+            signingConfig signingConfigs.findByName('daywin') ?: signingConfigs.daywinci
         }
     }
 }

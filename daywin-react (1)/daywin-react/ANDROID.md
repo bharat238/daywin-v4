@@ -22,7 +22,17 @@ Repo > **Actions** > **Build Android APK** > **Run workflow**. When it is green,
 **DayWin-apk-N** under *Artifacts*, unzip, copy the `.apk` to your phone and open it
 (allow "Install unknown apps" for your file manager or browser once).
 
-### Permanent signing key (do this once, so updates install over the old app and keep your data)
+### Updating without losing data or permissions
+
+Builds are now signed with a key committed in the repo (`android/app/daywin-ci.keystore`), so every new APK has the
+same signature and installs **over** the old one. Data and the notification permission stay. The first build with this
+key still needs one uninstall of the older (differently signed) app: export a backup first (Settings > Backup), install,
+then restore. After that, just install updates on top.
+
+Also set once on the phone: Notifications allowed, "Alarms & reminders" allowed, Battery set to Unrestricted
+(DayWin shows a banner on Today and a row in Notification health when any of these is off).
+
+### Private production key (optional, replaces the committed CI key)
 
 ```
 keytool -genkeypair -v -keystore daywin.jks -alias daywin -keyalg RSA -keysize 2048 -validity 10000

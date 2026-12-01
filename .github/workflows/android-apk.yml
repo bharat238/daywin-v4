@@ -89,7 +89,7 @@ jobs:
             echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/daywin.jks" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::No ANDROID_KEYSTORE_B64 secret. The APK is signed with a temporary debug key, so each build has a different signature and must be installed after uninstalling the previous one. See ANDROID.md to set a permanent key."
+            echo "::notice::No ANDROID_KEYSTORE_B64 secret. Signing with the committed CI key (android/app/daywin-ci.keystore), so every build has the SAME signature and installs over the previous one, keeping your data and permissions. Add the secrets for a private production key (see ANDROID.md)."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 

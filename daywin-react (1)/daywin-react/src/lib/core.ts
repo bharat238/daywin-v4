@@ -130,7 +130,7 @@ export function blank(){return {onboarded:false,demo:false,
  profile:{name:'',email:'',role:'',bio:'',location:'',phone:'',website:'',linkedin:'',github:'',skills:[],certs:[]},
  settings:{theme:'light',notif:false,dynIcon:false},
  goal:{amount:500000,deadline:dk(new Date(YEAR+1,5,30))},
- sched:{mode:'power',custom:[]},done:{},checks:{},extras:{},money:{},goals:[],notes:[],events:{},focus:{},feedback:[]};}
+ sched:{mode:'power',custom:[]},done:{},checks:{},health:{lastOk:0,badFrom:null,gaps:[]},extras:{},money:{},goals:[],notes:[],events:{},focus:{},feedback:[]};}
 export function seedDemo(){
  var s=blank(),r=rng(21),i,k;
  s.demo=true;s.onboarded=true;
@@ -165,7 +165,7 @@ export function seedDemo(){
 export var KEY='daywin.v2';
 export let S:any,ui:any;
 export function setS(n:any){S=n;}
-export function load(){try{var r=localStorage.getItem(KEY);if(r){var o=JSON.parse(r);if(o&&o.profile){if(!o.checks)o.checks={};return o;}}}catch(e){}return blank();}
+export function load(){try{var r=localStorage.getItem(KEY);if(r){var o=JSON.parse(r);if(o&&o.profile){if(!o.checks)o.checks={};if(!o.health)o.health={lastOk:0,badFrom:null,gaps:[]};return o;}}}catch(e){}return blank();}
 export function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}scheduleIcon();}
 S=load();
 ui={statOff:0,statTab:'today',hsel:'',err:'',stage:S.onboarded?'app':'landing',tab:'today',page:'',sel:TK,weekStart:sow(TODAY),open:'',wiz:{step:1,name:'',amount:'500000',deadline:S.goal.deadline,mode:'power'},
