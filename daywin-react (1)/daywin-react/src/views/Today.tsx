@@ -7,6 +7,7 @@ import { A } from '../lib/actions';
 import { Ic, Badge, Chk, Sec, Empty } from '../components/ui';
 import { Rings, WaterBadge } from '../components/graphics';
 import { isLocked } from '../lib/insights';
+import HealthBanner from '../components/HealthBanner';
 
 function TaskRow({ t, k, fut }: { t: any; k: string; fut: boolean }) {
   const on = isDone(t.id, k), open = ui.open === t.id, c = (CC as any)[t.cat] || CC.Other;
@@ -63,6 +64,8 @@ export default function Today() {
         <div className="hello"><b>{TD.g}, {name}</b><span>{lead} {d.getDate()} {MON[d.getMonth()]}</span></div>
         <button className="round" onClick={() => A.search()} aria-label="Search"><Ic n="search" s={22} /></button>
       </div>
+
+      <HealthBanner />
 
       <div className="qcard">
         <small>Quote of the Day</small>

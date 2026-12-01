@@ -11,12 +11,14 @@ export function NativeHealth() {
   const [perm, setPerm] = useState<{ notifications: string; exact: string } | null>(null);
   const [pending, setPending] = useState<{ id: number; title: string; at: string; kind: string }[]>([]);
   const [busy, setBusy] = useState('');
+  const [battery, setBattery] = useState<boolean | null>(null);
 
   const refresh = async () => {
     try {
       const m = await import('../lib/native/scheduler');
       setPerm(await m.permissionState());
       setPending(await m.pendingList());
+      setBattery(await (await import('../lib/native/health')).batteryUnrestricted());
     } catch { /* ignore */ }
   };
   useEffect(() => { void refresh(); }, []);
@@ -43,6 +45,7 @@ export function NativeHealth() {
     } catch { toast('Test failed'); }
     finally { setBusy(''); }
   };
+  const fixBattery = async () => { const h = await import('../lib/native/health'); await h.fixProblem('battery'); setTimeout(() => { void refresh(); }, 1500); };
   const openExact = async () => { const m = await import('../lib/native/scheduler'); await m.openExactAlarmSettings(); };
 
   const fmt = (iso: string) => {
@@ -69,6 +72,12 @@ export function NativeHealth() {
         <div className="alert" style={{ marginBottom: 10 }}>
           <span>Allow "Alarms &amp; reminders" so reminders arrive on the exact minute.</span>
           <button className="btn" onClick={openExact}>Allow</button>
+        </div>
+      )}
+      {battery === false && (
+        <div className="alert" style={{ marginBottom: 10 }}>
+          <span>Battery is restricted. Android may delay reminders when the phone sleeps.</span>
+          <button className="btn" onClick={fixBattery}>Fix</button>
         </div>
       )}
       {(['checkins', 'moneyRem'] as const).map((key) => {

@@ -337,6 +337,7 @@ async function runSync(force: boolean): Promise<void> {
     const L = (await lnMod()).LocalNotifications;
     if (!S.settings.notif) return;
     const perm = await L.checkPermissions();
+    try { (await import('./health')).trackHealth(perm.display === 'granted'); } catch { /* ignore */ }
     if (perm.display !== 'granted') return;
     await ensureChannels();
     const items = buildItems();

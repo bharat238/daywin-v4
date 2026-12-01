@@ -104,3 +104,6 @@ app/src/main/res/xml/config.xml
 *.jks
 *.keystore
 keystore.properties
+
+# the shared sideload signing key IS committed on purpose (private repo, personal app): same signature on every build
+!app/daywin-ci.keystore
