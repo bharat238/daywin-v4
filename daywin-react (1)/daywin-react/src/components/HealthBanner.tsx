@@ -4,6 +4,7 @@ import { S } from '../lib/core';
 
 const TEXT: Record<string, [string, string]> = {
   prompt: ['Reminders are off. Allow notifications so DayWin can alert you.', 'Allow'],
+  channel: ['A DayWin notification channel is muted in Android. Tap to unmute it.', 'Open settings'],
   blocked: ['Android blocked DayWin notifications. Tap to turn them on, or tasks will not alert you.', 'Open settings'],
   exact: ['Turn on "Alarms & reminders" so reminders arrive on the exact minute.', 'Allow'],
   battery: ['Battery saver may delay reminders. Set DayWin to Unrestricted.', 'Fix'],
@@ -14,7 +15,7 @@ export default function HealthBanner() {
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isNative || S.settings.notif === false) return;
+    if (!isNative || S.settings.notifOff) return;
     let alive = true;
     const run = async () => {
       try {
