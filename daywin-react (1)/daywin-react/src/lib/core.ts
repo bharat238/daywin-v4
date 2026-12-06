@@ -103,9 +103,21 @@ export function fdate(k){var d=parse(k);return d.getDate()+' '+MON[d.getMonth()]
 export function tmin(t){var m=/(\d+):(\d+)\s*(AM|PM)/i.exec(t||'');if(!m)return 9999;return ((+m[1]%12)+(/PM/i.test(m[3])?12:0))*60+(+m[2]);}
 export function to12(v){if(!v)return '';var a=v.split(':').map(Number);return pad(a[0]%12||12)+':'+pad(a[1])+' '+(a[0]<12?'AM':'PM');}
 export function to24(t){var m=/(\d+):(\d+)\s*(AM|PM)/i.exec(t||'');if(!m)return '09:00';var h=(+m[1]%12)+(/PM/i.test(m[3])?12:0);return pad(h)+':'+m[2];}
-export function durMin(d){var m=/([\d.]+)\s*(hr|m)/.exec(d||'');if(!m)return 0;return Math.round(m[2]==='m'?+m[1]:+m[1]*60);}
+/** Minutes from free text: "30m", "45", "1.5hr", "1h 30m", "2 hours", "90 min". 0 when unknown. */
+export function durMin(d:any):number{
+ var s=String(d==null?'':d).toLowerCase(),re=/(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)?/g,m:any,tot=0,any=false;
+ while((m=re.exec(s))){any=true;var v=parseFloat(m[1]),u=m[2]||'';tot+=/^h/.test(u)?v*60:v;}
+ return any?Math.round(tot):0;}
 export var TODAY=new Date();TODAY.setHours(0,0,0,0);
 export var TK=dk(TODAY),YEAR=TODAY.getFullYear();
+/** The phone's WebView can stay alive for days. Re-read the date; returns true when the day has changed. */
+export function rollDay():boolean{
+ var now=new Date(),nk=dk(now);if(nk===TK)return false;
+ var old=TK,oldWeek=dk(sow(TODAY));
+ TODAY=new Date(now.getFullYear(),now.getMonth(),now.getDate());TK=nk;YEAR=TODAY.getFullYear();
+ resetCatCache();
+ if(ui){if(ui.sel===old)ui.sel=TK;if(dk(ui.weekStart)===oldWeek)ui.weekStart=sow(TODAY);if(ui.calSel===old){ui.calSel=TK;ui.calM=TODAY.getMonth();ui.calY=YEAR;}}
+ return true;}
 
 export var CC={Health:'#0F9D58',Startup:'#1A73E8',Career:'#9334E6',Education:'#F9AB00',Learning:'#E8710A',Personal:'#5F6368',Spiritual:'#EA4335',Mental:'#0097A7',Water:'#00ACC1',Other:'#6366F1'};
 export var CATS=['Health','Startup','Career','Education','Learning','Personal','Spiritual','Mental'];
@@ -165,7 +177,20 @@ export function seedDemo(){
 export var KEY='daywin.v2';
 export let S:any,ui:any;
 export function setS(n:any){S=n;}
-export function load(){try{var r=localStorage.getItem(KEY);if(r){var o=JSON.parse(r);if(o&&o.profile){if(!o.checks)o.checks={};if(!o.health)o.health={lastOk:0,badFrom:null,gaps:[]};return o;}}}catch(e){}return blank();}
+/** Fill anything missing or of the wrong type from blank(), so an old or hand-edited backup can never crash the app. */
+export function normalize(o:any){
+ var b:any=blank();if(!o||typeof o!=='object'||Array.isArray(o))return b;
+ var isO=function(x:any){return x&&typeof x==='object'&&!Array.isArray(x);};
+ Object.keys(b).forEach(function(k){var w=b[k],h=o[k];
+  if(Array.isArray(w)){if(!Array.isArray(h))o[k]=w;}
+  else if(isO(w)){if(!isO(h))o[k]=w;else if(k==='settings'||k==='goal'||k==='sched'||k==='profile'||k==='health')o[k]=Object.assign({},w,h);}
+  else if(h===undefined||h===null&&w!==null)o[k]=w;});
+ if(!Array.isArray(o.sched.custom))o.sched.custom=[];
+ if(!Array.isArray(o.profile.skills))o.profile.skills=[];
+ if(!Array.isArray(o.profile.certs))o.profile.certs=[];
+ if(!Array.isArray(o.health.gaps))o.health.gaps=[];
+ return o;}
+export function load(){try{var r=localStorage.getItem(KEY);if(r){var o=JSON.parse(r);if(o&&o.profile&&typeof o.profile==='object')return normalize(o);}}catch(e){}return blank();}
 export function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}scheduleIcon();}
 S=load();
 ui={statOff:0,statTab:'today',hsel:'',err:'',stage:S.onboarded?'app':'landing',tab:'today',page:'',sel:TK,weekStart:sow(TODAY),open:'',wiz:{step:1,name:'',amount:'500000',deadline:S.goal.deadline,mode:'power'},

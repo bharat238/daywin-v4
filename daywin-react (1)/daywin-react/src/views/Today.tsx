@@ -75,7 +75,7 @@ export default function Today() {
       </div>
 
       <div className="sec" style={{ marginBottom: 0 }}>
-        <h2>{MONL[ui.weekStart.getMonth()]} {ui.weekStart.getFullYear()}</h2>
+        <h2>{MONL[d.getMonth()]} {d.getFullYear()}</h2>
         <div className="wknav">
           <button onClick={() => A.wk({ v: -1 })} aria-label="Previous week"><Ic n="chevL" s={16} /></button>
           <button className="today" onClick={() => A.today()}>Today</button>

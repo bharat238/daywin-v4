@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { S, ui, remind, applyTheme, pad, parse, TK } from './lib/core';
+import { S, ui, remind, applyTheme, pad, parse, TK, rollDay } from './lib/core';
 import { subscribe, getVersion, render } from './lib/store';
 import { toastState } from './lib/toast';
 import { A, timerTick } from './lib/actions';
@@ -175,6 +175,7 @@ export default function App() {
   // Apply pending_actions on launch and when tab becomes visible
   useEffect(() => {
     const apply = () => {
+      if (rollDay()) render();
       if (S.settings.notif) void applyPendingActions();
       // Trigger sync when becoming visible
       if (document.visibilityState === 'visible') triggerSync();
@@ -202,7 +203,7 @@ export default function App() {
     });
     const onResize = () => { navInit.current = false; placeBub(ui.page ? 'more' : ui.tab); };
     window.addEventListener('resize', onResize);
-    const t1 = setInterval(timerTick, 500), t2 = setInterval(() => { remind(); reminderTick(); }, 20000);
+    const t1 = setInterval(timerTick, 500), t2 = setInterval(() => { if (rollDay()) render(); remind(); reminderTick(); }, 20000);
     const offPwa = isNative ? undefined : pwaManager.init();
     // A notification tap lands here as ./?open=task:<id>&d=<date>; honour it once.
     openFromLink();

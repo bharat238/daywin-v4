@@ -9,7 +9,7 @@
  * water and nudges only, never to tasks. Capacitor plugins are imported lazily and every call is guarded, so
  * a failure can never break the app.
  */
-import { S, TK, CC, ui, isDone, tasksFor, waterFor, dk, parse, addDays, tmin, to24 } from '../core';
+import { S, TK, CC, ui, rollDay, isDone, tasksFor, waterFor, dk, parse, addDays, tmin, to24 } from '../core';
 import { A } from '../actions';
 import { render, commit } from '../store';
 import { windowMin, isLocked } from '../insights';
@@ -162,6 +162,24 @@ export async function snoozeItemById(itemId: string, kind: string, dateKey: stri
   } catch (e) {
     console.warn('DayWin snooze failed:', e);
   }
+}
+
+/* ---------- focus timer alarm: survives syncs because runSync leaves this id alone ---------- */
+const TIMER_ID = hashId('focus-timer');
+export async function scheduleTimerEnd(atMs: number, minutes: number): Promise<void> {
+  try {
+    const L = (await lnMod()).LocalNotifications;
+    if ((await L.checkPermissions()).display !== 'granted') return;
+    await ensureChannels();
+    await L.schedule({ notifications: [{
+      id: TIMER_ID, title: '⏱️ Focus session done', body: minutes + ' minutes complete. Nice work.',
+      schedule: { at: new Date(atMs), allowWhileIdle: true }, channelId: 'tasks', smallIcon: 'ic_stat_daywin', largeIcon: 'ic_large_daywin',
+      iconColor: '#6C5CE7', autoCancel: true, extra: { kind: 'timer', itemId: '', dateKey: TK },
+    } as any] });
+  } catch { /* ignore */ }
+}
+export async function cancelTimerEnd(): Promise<void> {
+  try { await (await lnMod()).LocalNotifications.cancel({ notifications: [{ id: TIMER_ID }] }); } catch { /* ignore */ }
 }
 
 /* ---------- check-ins and money reminders (native only) ---------- */
@@ -346,7 +364,8 @@ async function runSync(force: boolean): Promise<void> {
     let exact = 'na';
     try { exact = String((await L.checkExactNotificationSetting()).exact_alarm); } catch { /* older Android */ }
     const sig = signature(items) + '|' + exact;
-    const pending = await L.getPending();
+    const pendingAll = await L.getPending();
+    const pending = { notifications: pendingAll.notifications.filter((n) => n.id !== TIMER_ID) };   // keep a running focus timer alarm
     if (!force && sig === localStorage.getItem(SIG_KEY) && pending.notifications.length === items.length) return;
     if (pending.notifications.length) await L.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
     if (items.length) await L.schedule({ notifications: items });
@@ -380,12 +399,18 @@ function openTask(itemId: string, dateKey: string) {
 }
 
 async function handleAction(actionId: string, extra: any) {
+  if (rollDay()) render();   // the app may have been alive since yesterday
   const itemId = String(extra?.itemId || '');
   const dateKey = String(extra?.dateKey || TK);
   const kind = String(extra?.kind || 'task_due');
   if (actionId === 'done') {
-    if (itemId && !isDone(itemId, dateKey) && dateKey <= TK) A.tog({ k: dateKey, id: itemId });
-    toast(kind === 'water' ? 'Glass logged' : 'Marked done');
+    const task = kind === 'water' ? null : tasksFor(dateKey).filter((x: any) => x.id === itemId)[0];
+    if (task && !isDone(itemId, dateKey) && isLocked(dateKey, task)) {
+      toast('Too late: its time is over, so it stays missed.');   // strict mode refuses the tick; do not claim success
+    } else {
+      if (itemId && !isDone(itemId, dateKey) && dateKey <= TK) A.tog({ k: dateKey, id: itemId });
+      toast(kind === 'water' ? 'Glass logged' : 'Marked done');
+    }
     await minimize();
   } else if (actionId === 'missed') {
     if (itemId && !isDone(itemId, dateKey)) {
@@ -427,7 +452,7 @@ export async function installNativeListeners(): Promise<void> {
       } catch { /* ignore */ }
     });
     const A2 = (await appMod()).App;
-    await A2.addListener('appStateChange', ({ isActive }: { isActive: boolean }) => { if (isActive) requestSync(); });
+    await A2.addListener('appStateChange', ({ isActive }: { isActive: boolean }) => { if (isActive) { if (rollDay()) render(); requestSync(); } });
   } catch (e) {
     console.warn('DayWin native listeners failed:', e);
   }

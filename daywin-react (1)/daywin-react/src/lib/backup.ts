@@ -3,7 +3,7 @@
  * The native app runs at its own origin, so it cannot see the PWA's browser storage: export from the
  * PWA, import in the app. Works on web too.
  */
-import { S } from './core';
+import { S, normalize } from './core';
 import { isNative } from './native/platform';
 
 const KEY = 'daywin.v2';
@@ -45,7 +45,9 @@ export function parseBackup(text: string): { data: any; summary: BackupSummary }
   if (!data || typeof data !== 'object' || !data.profile || typeof data.profile !== 'object') {
     throw new Error('This does not look like a DayWin backup.');
   }
-  return { data, summary: summarize(data) };
+  if (isNative && data.demo) throw new Error('This backup holds demo data, not your real data.');
+  const clean = normalize(data);
+  return { data: clean, summary: summarize(clean) };
 }
 
 /** Replace local data and reload. Keeps one safety copy so the restore can be undone. */
