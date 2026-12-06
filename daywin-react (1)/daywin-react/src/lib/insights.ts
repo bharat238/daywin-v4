@@ -3,7 +3,7 @@
  * A task counts as missed when its day (or its time window today) is over and it was never marked done.
  * Nothing is ever auto-marked done: the data must show reality.
  */
-import { S, TK, TODAY, CATS, tasksFor, isDone, dk, addDays, tmin, parse, moneyStats } from './core';
+import { S, TK, TODAY, CATS, tasksFor, isDone, dk, addDays, tmin, parse, moneyStats, durMin } from './core';
 
 export interface Bucket { n: number; d: number; p: number }
 export interface Reality {
@@ -24,13 +24,7 @@ const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PARTS: [string, number, number][] = [['Morning', 0, 12 * 60], ['Afternoon', 12 * 60, 17 * 60], ['Evening', 17 * 60, 21 * 60], ['Night', 21 * 60, 24 * 60]];
 const pc = (d: number, n: number) => (n ? Math.round((d / n) * 100) : 0);
 
-/** Parse "30m", "2m", "3.5hr", "105m" to minutes (0 when unknown). */
-export function durMin(dur: any): number {
-  const m = /^\s*([\d.]+)\s*(hr|h|m|min)?/i.exec(String(dur || ''));
-  if (!m) return 0;
-  const v = parseFloat(m[1]);
-  return /^h/i.test(m[2] || '') ? Math.round(v * 60) : Math.round(v);
-}
+export { durMin };
 
 export const GRACE_MIN = 30;
 
@@ -68,9 +62,9 @@ export function isLocked(k: string, t: any): boolean {
 
 /** Has this task's window already ended, so a missing tick means "missed"? */
 function settled(k: string, t: any, nowMs: number): boolean {
-  if (k < TK) return true;
   if (k > TK) return false;
   const at = lockAtMs(k, t);
+  if (k < TK) return at === null || !inHealthGap(at);   // days in a notification outage are not held against the user
   return at !== null && at <= nowMs && !inHealthGap(at);
 }
 

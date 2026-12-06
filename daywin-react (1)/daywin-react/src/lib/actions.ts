@@ -28,6 +28,12 @@ export function openSheet(type: string, o?: D) {
   render();
 }
 
+/** Android: ring when a focus session ends even if DayWin is in the background. 0 cancels. */
+function timerAlarm(endMs: number) {
+  if (!isNative) return;
+  void import('./native/scheduler').then((m) => (endMs ? m.scheduleTimerEnd(endMs, Math.round(ui.timer.total / 60)) : m.cancelTimerEnd())).catch(() => { /* ignore */ });
+}
+
 /** Every user action in the app lives here, same as the prototype. Components call A.name({...}). */
 export const A: Record<string, (d?: D) => void> = {
   tab(d) { ui.tab = d!.v; ui.page = ''; ui.noteId = ''; ui.confirm = ''; render(); },
@@ -102,10 +108,11 @@ export const A: Record<string, (d?: D) => void> = {
     const T = ui.timer;
     if (T.running) { T.left = Math.max(0, Math.round((T.end - Date.now()) / 1000)); T.running = false; }
     else { if (T.left <= 0) T.left = T.total; T.end = Date.now() + T.left * 1000; T.running = true; }
+    timerAlarm(T.running ? T.end : 0);
     render();
   },
-  treset() { const T = ui.timer; T.running = false; T.left = T.total; render(); },
-  tpreset(d) { const T = ui.timer; T.running = false; T.taskId = ''; T.total = T.left = Number(d!.v) * 60; render(); },
+  treset() { const T = ui.timer; T.running = false; T.left = T.total; timerAlarm(0); render(); },
+  tpreset(d) { const T = ui.timer; T.running = false; T.taskId = ''; T.total = T.left = Number(d!.v) * 60; timerAlarm(0); render(); },
   ttask(d) { A.focus(d); },
   selg(d) { ui.selG = ui.selG === d!.id ? '' : d!.id; ui.confirm = ''; render(); },
   gfilter(d) { ui.gcat = d!.v; render(); },
@@ -152,6 +159,10 @@ export const A: Record<string, (d?: D) => void> = {
   fbback() { ui.fbDone = false; ui.fbRate = 0; ui.page = 'settings'; render(); },
   logout() { ui.confirm = ''; ui.stage = 'landing'; ui.page = ''; ui.tab = 'today'; render(); },
   resetall() {
+    if (isNative) {   // old alarms must not keep firing for a wiped account
+      try { ['daywin.snooze', 'daywin.nativeSig', 'daywin.nativeAsked', 'daywin.v2.prev'].forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
+      void import('./native/scheduler').then((m) => m.disableNative()).catch(() => { /* ignore */ });
+    }
     const th = S.settings.theme; setS(blank()); S.settings.theme = th;
     ui.confirm = ''; ui.stage = 'landing'; ui.page = ''; ui.tab = 'today'; save(); render();
   },
