@@ -29,47 +29,20 @@ async function applyBars() {
 }
 
 /**
- * First launch after sign-up: switch reminders on and show Android's permission prompt once.
- * If the user says no, the switch goes back off (see A.tnotif) and we never ask again; Settings still works.
+ * Every launch (and as soon as sign-up finishes): make sure reminders are ON and permitted. Keeps trying until the
+ * app is ready; the prompt is shown while Android still has no answer, never after a hard "deny" (the Today banner
+ * then offers a one-tap jump to settings). Replaces the old one-shot prompt that could leave reminders off for good.
  */
-function askOnce(): void {
-  const KEY = 'daywin.nativeAsked';
-  try { if (localStorage.getItem(KEY)) return; } catch { return; }
-  const t = setInterval(() => {
-    void (async () => {
-      try {
-        const { S, ui } = await import('../core');
-        if (!S.onboarded || ui.stage !== 'app') return;
-        clearInterval(t);
-        localStorage.setItem(KEY, '1');
-        if (!S.settings.notif) {
-          const { A } = await import('../actions');
-          A.tnotif();
-        }
-      } catch { /* ignore */ }
-    })();
-  }, 2500);
-}
-
-/**
- * Every launch: if the Reminders switch is ON but Android has never been asked (e.g. settings restored from a
- * PWA backup, or the first prompt was dismissed), ask now and schedule. Only when the state is still 'prompt',
- * so a user who said no is never nagged.
- */
-function ensurePermission(): void {
+function keepAlive(): void {
   let tries = 0;
   const t = setInterval(() => {
     void (async () => {
       try {
-        if (++tries > 40) { clearInterval(t); return; }
+        if (++tries > 4000) { clearInterval(t); return; }
         const { S, ui } = await import('../core');
-        if (!S.onboarded || ui.stage !== 'app') return;
+        if (!S.onboarded || ui.stage !== 'app' || document.visibilityState !== 'visible') return;
         clearInterval(t);
-        if (!S.settings.notif) return;
-        const { permissionState, enableNative, syncNative } = await import('./scheduler');
-        const p = await permissionState();
-        if (p.notifications === 'prompt') await enableNative();
-        else if (p.notifications === 'granted') await syncNative(true);
+        await (await import('./health')).healNotifications(true);
       } catch { /* ignore */ }
     })();
   }, 2500);
@@ -100,7 +73,6 @@ export function initNative(): void {
       await installNativeListeners();
       void syncNative(false);
     } catch { /* ignore */ }
-    askOnce();
-    ensurePermission();
+    keepAlive();
   })();
 }

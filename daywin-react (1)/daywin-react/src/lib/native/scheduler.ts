@@ -367,8 +367,18 @@ async function runSync(force: boolean): Promise<void> {
     const pendingAll = await L.getPending();
     const pending = { notifications: pendingAll.notifications.filter((n) => n.id !== TIMER_ID) };   // keep a running focus timer alarm
     if (!force && sig === localStorage.getItem(SIG_KEY) && pending.notifications.length === items.length) return;
-    if (pending.notifications.length) await L.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
-    if (items.length) await L.schedule({ notifications: items });
+    // An alarm due within the next seconds must not be cancelled and re-added: by the time schedule() runs its time has
+    // passed and Android would drop it. Leave those untouched.
+    const soon = Date.now() + 30000;
+    const keep = new Set<number>();
+    for (const n of pending.notifications) {
+      const at = (n as any).schedule?.at ? new Date((n as any).schedule.at).getTime() : NaN;
+      if (!Number.isNaN(at) && at < soon) keep.add(n.id);
+    }
+    const drop = pending.notifications.filter((n) => !keep.has(n.id));
+    if (drop.length) await L.cancel({ notifications: drop.map((n) => ({ id: n.id })) });
+    const fresh = items.filter((i: Item) => !keep.has(i.id));
+    if (fresh.length) await L.schedule({ notifications: fresh });
     try { localStorage.setItem(SIG_KEY, sig); } catch { /* ignore */ }
   } catch (e) {
     console.warn('DayWin native sync failed:', e);
@@ -452,7 +462,7 @@ export async function installNativeListeners(): Promise<void> {
       } catch { /* ignore */ }
     });
     const A2 = (await appMod()).App;
-    await A2.addListener('appStateChange', ({ isActive }: { isActive: boolean }) => { if (isActive) { if (rollDay()) render(); requestSync(); } });
+    await A2.addListener('appStateChange', ({ isActive }: { isActive: boolean }) => { if (isActive) { if (rollDay()) render(); requestSync(); void import('./health').then((h) => h.healNotifications(false)).catch(() => { /* ignore */ }); } });
   } catch (e) {
     console.warn('DayWin native listeners failed:', e);
   }

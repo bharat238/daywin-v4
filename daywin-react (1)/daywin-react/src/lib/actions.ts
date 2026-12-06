@@ -136,13 +136,15 @@ export const A: Record<string, (d?: D) => void> = {
   },
   tnotif() {
     S.settings.notif = !S.settings.notif;
+    if (isNative) S.settings.notifOff = !S.settings.notif;   // only the user's own tap may keep reminders off
     if (S.settings.notif) {
       // Turning reminders on also asks the browser for permission, registers Web Push and
       // initialises the server-side notification preferences plus today's reminders.
       commit('Reminders on');
       void enablePush().then((r) => {
         if (r.reason) toast(r.reason);
-        if (!r.ok && isNative) { S.settings.notif = false; commit(); }
+        // Never flip the switch back off here: a denied prompt or a hiccup must not silently kill reminders.
+        // The banner on Today explains what is missing and fixes it in one tap; launch/resume retry the prompt.
       });
       void setRemindersEnabled(true);
     } else {
