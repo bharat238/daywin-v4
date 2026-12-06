@@ -40,7 +40,6 @@
         <!-- Android clears every alarm when the app is updated. Re-arm the saved reminders straight away, not only after a reboot. -->
         <receiver
             android:name="com.capacitorjs.plugins.localnotifications.LocalNotificationRestoreReceiver"
-            android:exported="true"
             tools:node="merge">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
