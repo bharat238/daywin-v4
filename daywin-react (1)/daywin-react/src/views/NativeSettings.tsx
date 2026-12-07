@@ -80,6 +80,10 @@ export function NativeHealth() {
           <button className="btn" onClick={fixBattery}>Fix</button>
         </div>
       )}
+      <div className="alert" style={{ marginBottom: 10 }}>
+        <span>Reminders stopping when you close DayWin? Allow <b>Autostart</b> / "No restrictions" for DayWin.</span>
+        <button className="btn" onClick={async () => { await (await import('../lib/native/health')).openAutostart(); }}>Open</button>
+      </div>
       {(['checkins', 'moneyRem'] as const).map((key) => {
         const on = S.settings[key] !== false;
         return (

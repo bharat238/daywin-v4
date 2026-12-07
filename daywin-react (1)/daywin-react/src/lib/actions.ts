@@ -135,8 +135,11 @@ export const A: Record<string, (d?: D) => void> = {
     commit(S.settings.dynIcon ? 'Dynamic icon on' : 'Dynamic icon off');
   },
   tnotif() {
+    if (isNative) {   // Android: reminders are always on. The only switch is Android's own notification setting.
+      void import('./native/health').then((h) => h.fixProblem('blocked')).catch(() => { /* ignore */ });
+      return;
+    }
     S.settings.notif = !S.settings.notif;
-    if (isNative) S.settings.notifOff = !S.settings.notif;   // only the user's own tap may keep reminders off
     if (S.settings.notif) {
       // Turning reminders on also asks the browser for permission, registers Web Push and
       // initialises the server-side notification preferences plus today's reminders.

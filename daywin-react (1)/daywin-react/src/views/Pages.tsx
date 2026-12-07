@@ -506,9 +506,11 @@ export function PageSettings() {
           }
         }}
       />}
-      <ToggleRow icon="bell" title="Notifications" sub={isNative ? 'Exact reminders on this phone, even when DayWin is closed' : 'In-app reminders, plus browser notifications once you allow them'} on={S.settings.notif} onClick={() => A.tnotif()} />
+      {isNative
+        ? <LinkRow icon="bell" color="#6C5CE7" title="Notifications" sub="Always on. Allowed or blocked in Android settings" onClick={() => A.tnotif()} />
+        : <ToggleRow icon="bell" title="Notifications" sub="In-app reminders, plus browser notifications once you allow them" on={S.settings.notif} onClick={() => A.tnotif()} />}
       {!isNative && !isStandalone() && chromeOnAndroid() && <p className="sub" style={{ margin: '6px 0 0 2px' }}>Install DayWin to your home screen for DayWin-branded notifications.</p>}
-      {S.settings.notif && (isNative ? <NativeHealth /> : <NotificationHealth />)}
+      {isNative ? <NativeHealth /> : (S.settings.notif && <NotificationHealth />)}
       <BackupSection />
       <div className="lab">Goal</div>
       <LinkRow icon="coins" color="#0F9D58" title="Income Goal" sub={inr(S.goal.amount) + ' by ' + fdate(S.goal.deadline)} onClick={() => A.add({ v: 'incgoal' })} />

@@ -54,6 +54,20 @@ export function trackHealth(notifGranted: boolean): void {
   }
 }
 
+/** Ask Android for the notification permission right away (system dialog, no in-app switch). */
+export async function askSystemPermission(): Promise<void> {
+  try {
+    const L = (await import('@capacitor/local-notifications')).LocalNotifications;
+    const p = await L.checkPermissions();
+    if (p.display === 'prompt' || (p.display as string) === 'prompt-with-rationale') await L.requestPermissions();
+  } catch { /* ignore */ }
+}
+
+/** Phone brands (Xiaomi, Oppo, Vivo, Huawei, Samsung...) clear alarms when you swipe DayWin away unless Autostart is allowed. */
+export async function openAutostart(): Promise<void> {
+  try { const c = chrome(); if (c?.openAutostartSettings) await c.openAutostartSettings(); } catch { /* ignore */ }
+}
+
 /** Tapped on the banner. */
 export async function fixProblem(p: Problem): Promise<void> {
   const c = chrome();
@@ -65,17 +79,15 @@ export async function fixProblem(p: Problem): Promise<void> {
 
 let healing = false;
 /**
- * Self-healing, run on launch and every resume. Reminders stay ON unless the user turned them off with their own
- * tap (S.settings.notifOff). A switch that an older build flipped off on its own is switched back on, the
- * Android prompt is shown again while it is still undecided, and alarms are re-armed.
+ * Self-healing, run on launch and every resume. On Android reminders are always ON (there is no in-app switch; the
+ * only switch is Android's own). The system prompt is shown while undecided and alarms are re-armed.
  */
 export async function healNotifications(force = false): Promise<void> {
   if (healing) return;
   healing = true;
   try {
     if (!S.onboarded || ui.stage !== 'app') return;
-    if (!S.settings.notif && !S.settings.notifOff) { S.settings.notif = true; commit(); }
-    if (!S.settings.notif) return;
+    if (!S.settings.notif) { S.settings.notif = true; commit(); }   // Android: always on
     const p = await permissionState();
     if (p.notifications === 'prompt') await enableNative();
     else if (p.notifications === 'granted') await syncNative(force);
