@@ -3,6 +3,7 @@
  * notification listeners. Does nothing on the web, and every call is guarded.
  */
 import { isNative } from './platform';
+import { S } from '../core';
 
 function bg(): string {
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -51,6 +52,8 @@ function keepAlive(): void {
 export function initNative(): void {
   if (!isNative) return;
   document.documentElement.classList.add('native');
+  S.settings.notif = true;   // Android: reminders are always on; no in-app switch exists
+  setTimeout(() => { void import('./health').then((h) => h.askSystemPermission()); }, 1200);   // ask Android directly, straight away
   void applyBars();
   // Follow light/dark switches made in Settings.
   try {

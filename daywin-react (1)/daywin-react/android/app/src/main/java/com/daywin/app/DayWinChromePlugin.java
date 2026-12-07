@@ -1,6 +1,7 @@
 package com.daywin.app;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -58,6 +59,49 @@ public class DayWinChromePlugin extends Plugin {
             }
         }
         call.resolve();
+    }
+
+    /** Open the phone maker's Autostart / background-run screen (Xiaomi, Oppo, Vivo, Huawei, Samsung...). Falls back to App info. */
+    @PluginMethod
+    public void openAutostartSettings(PluginCall call) {
+        String[][] targets = {
+            {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+            {"com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity"},
+            {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+            {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
+            {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+            {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
+            {"com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"},
+            {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"},
+            {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+            {"com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity"},
+            {"com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity"},
+            {"com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"}
+        };
+        boolean opened = false;
+        for (String[] t : targets) {
+            try {
+                Intent i = new Intent();
+                i.setComponent(new ComponentName(t[0], t[1]));
+                launch(i);
+                opened = true;
+                break;
+            } catch (Exception e) {
+                // not this phone brand, try the next
+            }
+        }
+        if (!opened) {
+            try {
+                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                i.setData(Uri.parse("package:" + getContext().getPackageName()));
+                launch(i);
+            } catch (Exception e) {
+                // ignore
+            }
+        }
+        JSObject ret = new JSObject();
+        ret.put("brand", opened);
+        call.resolve(ret);
     }
 
     /** Open this app's notification settings page. */

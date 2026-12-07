@@ -15,7 +15,7 @@ export default function HealthBanner() {
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isNative || S.settings.notifOff) return;
+    if (!isNative) return;
     let alive = true;
     const run = async () => {
       try {
